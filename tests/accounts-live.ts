@@ -49,6 +49,8 @@ function session(result: NextResponse) {
 async function main() {
   ensureLocal();
   const anon = createClient(local, process.env.SUPABASE_ANON_KEY!, { auth: { persistSession: false } });
+  const db = createClient(local,process.env.SUPABASE_SECRET_KEY!, {auth: {persistSession: false}});
+  const past = new Date(Date.now()-60000).toISOString();
   try {
     const {error} = await anon.rpc("simula_account", {p_action: "resolve", p_token: digest(legacy)});
     assert.ok(error);
@@ -81,6 +83,10 @@ async function main() {
 
     await account("member", owner, { email: member, role: "viewer" });
     await account("member", owner, { email: admin, role: "remove" }, 403);
+    const pending = await db.from("simula_members").update({pending_until:past}).eq("workspace",workspace).eq("email",member).select("role");
+    assert.equal(pending.data?.length,1);
+    await account("verify",undefined,{email:member,code:await code(member)},403);
+    await account("member",owner,{email:member,role:"viewer"});
     const reader = session(await account("verify", undefined, { email: member, code: await code(member) }));
     await access(reader, "state", "viewer");
     await access(reader, "customers", 403);
@@ -90,6 +96,8 @@ async function main() {
     await account("member", owner, { email: member, role: "analyst" });
     await access(reader, "simulation", "analyst", {});
     await access(reader, "privacy/delete", 403, {});
+    await account("member",owner,{email:member,role:"viewer"});
+    await access(reader,"simulation",403,{});
     await account("member", owner, { email: member, role: "remove" });
     await access(reader, "state", 401);
     await account("verify", undefined, { email: member, code: await code(member) }, 403);
@@ -110,9 +118,20 @@ async function main() {
     assert.ok("workspace" in switched && switched.workspace === digest(other));
     console.log("PASS logout, recovery by numeric OTP, isolation and authorized workspace switch");
 
+    const expiredSession = session(await account("verify", undefined, {email:admin, code:await code(admin)}));
+    const expired = await db.from("simula_sessions").update({expires_at:past}).eq("token_hash",digest(expiredSession)).select("expires_at");
+    assert.equal(expired.data?.length,1);
+    await access(expiredSession,"state",401);
+    await account("member",expiredSession,{email:member,role:"viewer"},401);
+    const recheck = await (await account("",expiredSession)).json();
+    assert.deepEqual(recheck,{enabled:true});
+    for(let i=1;i<=19;i++) await account("member",separate,{email:"member-"+i+"@example.invalid",role:"viewer"},i<19?200:409);
+    console.log("PASS expired invitation, session expiry and workspace member limit");
     const unused = "test-" + randomUUID() + "@example.com";
     for(let i=0;i<4;i++) await account("code",undefined,{email:unused});
     await account("code",undefined,{email:unused},429);
+    for(let i=0;i<8;i++) await account("verify",undefined,{email:unused,code:"000000"},401);
+    await account("verify",undefined,{email:unused,code:"000000"},429);
     await remove(digest(other));
     await access(restored,"state",401);
     await access(separate,"state",401);

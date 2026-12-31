@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { chromium, type Page } from "playwright";
-import { remove } from "../apps/web/lib/db";
+import { get, remove } from "../apps/web/lib/db";
 import { cleanup, ensureLocal, mail } from "./accounts-local";
 
 const base = "http://127.0.0.1:3007";
@@ -48,6 +48,8 @@ async function main() {
     const legacy = (await page.context().cookies()).find(c=>c.name==="simula_session");
     assert.ok(legacy);
     workspace = createHash("sha256").update(legacy.value).digest("hex");
+    const record = await get<{name:string}>(workspace,"workspace","info");
+    assert.equal(record?.name,"Teste de contas","O servidor Next deve usar o mesmo banco local.");
     await page.goto(base+"/settings/privacy");
     await signIn(page,admin,true);
     await page.goto(base+"/settings/privacy");
