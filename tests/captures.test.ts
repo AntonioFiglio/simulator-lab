@@ -11,11 +11,8 @@ import {
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
-import {
-  saveScreenshot,
-  readScreenshot,
-  expireScreenshots,
-} from "../services/agents/artifacts";
+import { saveScreenshot, readScreenshot } from "../services/agents/artifacts";
+import { expireScreenshots } from "../services/agents/retention";
 
 test("expire private screenshots without removing newer files or following symlinks", async () => {
   const root = await mkdtemp(join(tmpdir(), "simula-expiry-"));

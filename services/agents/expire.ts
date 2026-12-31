@@ -1,4 +1,4 @@
-import { expireScreenshots } from "./artifacts";
+import { expireScreenshots } from "./retention";
 
 expireScreenshots()
   .then((n) => console.log("Capturas expiradas removidas", n))
