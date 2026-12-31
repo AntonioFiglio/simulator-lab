@@ -1,3 +1,4 @@
+import { isQueueEnabled, queueBusy, enqueueSimulation, cancelSimulation } from "../../../../../services/queue";
 import { studies } from "@/lib/studies";
 import { handleOfferChat, offerChatBusy } from "@/lib/offer-chat";
 import { assertEngineVersion } from "../../../../../packages/simulation-core/version";
@@ -107,6 +108,7 @@ async function handle(
       );
       return json({
         workspace: info,
+        queueEnabled: isQueueEnabled(),
         studiesEnabled: process.env.SIMULA_STUDIES_DISABLED !== "true",
         datasets: datasets.map(({ purchases, profiles, ...d }) => ({
           ...d,
@@ -290,7 +292,7 @@ async function handle(
       return json(offer);
     }
     if (action === "simulation" && req.method === "POST") {
-      if (workspaceBusy(workspace))
+      if (workspaceBusy(workspace) || await queueBusy(workspace))
         throw Error("Aguarde a simulação atual terminar.");
       const body = z
         .object({
@@ -361,8 +363,11 @@ async function handle(
           ]),
         ),
       };
-      await put(workspace, "simulation", id, sim);
-      after(() => runSimulation(workspace, id));
+      if (isQueueEnabled()) await enqueueSimulation(workspace, id, sim);
+      else {
+        await put(workspace, "simulation", id, sim);
+        after(() => runSimulation(workspace, id));
+      }
       return json(sim);
     }
     if (path[0] === "simulation" && path[1]) {
@@ -373,9 +378,14 @@ async function handle(
           { error: "Simulação não encontrada." },
           { status: 404 },
         );
+      if (req.method === "POST" && path[2] === "cancel") {
+        if (!await cancelSimulation(workspace, id)) throw Error("Esta execução não está ativa.");
+        return json({ok:true});
+      }
       if (req.method === "POST" && path[2] === "resume") {
         if (sim.status !== "completed") assertEngineVersion(sim.engineVersion);
-        after(() => runSimulation(workspace, id));
+        if (isQueueEnabled()) await enqueueSimulation(workspace, id);
+        else after(() => runSimulation(workspace, id));
         return json({ ok: true });
       }
       if (path[2] === "replay") {
@@ -425,14 +435,14 @@ async function handle(
           },
         );
       }
-      if (sim.status === "ready" || sim.status === "executing") {
+      if (!isQueueEnabled() && (sim.status === "ready" || sim.status === "executing")) {
         assertEngineVersion(sim.engineVersion);
         after(() => runSimulation(workspace, id));
       }
       return json(sim);
     }
     if (action === "privacy/delete" && req.method === "POST") {
-      if (workspaceBusy(workspace) || offerChatBusy(workspace))
+      if (workspaceBusy(workspace) || offerChatBusy(workspace) || await queueBusy(workspace))
         throw Error(
           "Aguarde o processamento terminar antes de excluir o workspace.",
         );
