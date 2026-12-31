@@ -1,3 +1,4 @@
+import { studies } from "@/lib/studies";
 import { handleOfferChat, offerChatBusy } from "@/lib/offer-chat";
 import { assertEngineVersion } from "../../../../../packages/simulation-core/version";
 import { handleAgents } from "../../../../../services/agents/api";
@@ -92,6 +93,7 @@ async function handle(
           "X-Content-Type-Options": "nosniff",
         },
       });
+    if (path[0] === "studies") return json(await studies(req,workspace,path.slice(1)));
     if (path[0] === "agents")
       return handleAgents(req, workspace, path.slice(1));
     if (action === "offer/chat" || action === "offer/transcribe")
@@ -105,6 +107,7 @@ async function handle(
       );
       return json({
         workspace: info,
+        studiesEnabled: process.env.SIMULA_STUDIES_DISABLED !== "true",
         datasets: datasets.map(({ purchases, profiles, ...d }) => ({
           ...d,
           profileCount: profiles.length,

@@ -2,7 +2,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  LayoutDashboard,
+  Scale, LayoutDashboard,
   Calculator,
   Upload,
   Users,
@@ -15,6 +15,7 @@ import {
   X,
   Activity,
 } from "lucide-react";
+import Studies from "./Studies";
 import Agents from "./Agents";
 import Financial from "./Financial";
 import DataImport from "./DataImport";
@@ -29,7 +30,8 @@ import type {
   Simulation,
 } from "@packages/contracts";
 type State = {
-  workspace: { name: string };
+  workspace: { name: string; role?:string };
+  studiesEnabled?:boolean; queueEnabled?:boolean;
   datasets: any[];
   offers: OfferSpec[];
   simulations: Simulation[];
@@ -39,6 +41,7 @@ type State = {
 };
 const nav = [
   { path: "/", label: "Visão geral", icon: LayoutDashboard },
+  { path: "/studies", label: "Estudos", icon: Scale },
   { path: "/financials", label: "Financeiro", icon: Calculator },
   { path: "/data/import", label: "Importar dados", icon: Upload },
   { path: "/customers", label: "População", icon: Users },
@@ -60,7 +63,7 @@ export default function App() {
     try {
       let nextState: State = await api("state");
       setState(nextState);
-      if (nextState.workspace.name.trim() === "Meu laboratório" && !nextState.datasets.length) {
+      if (nextState.workspace.role !== "viewer" && nextState.workspace.name.trim() === "Meu laboratório" && !nextState.datasets.length) {
         await api("preset", {});
         nextState = await api("state");
         setState(nextState);
@@ -100,8 +103,7 @@ export default function App() {
             começam com boas perguntas.
           </h1>
           <p>
-            Compare cenários financeiros. Investigue hipóteses de consumo em um
-            laboratório vivo.
+            Compare produtos, serviços e projetos com perfis sintéticos. Veja os motivos de cada resultado.
           </p>
           <Field label="Nome do workspace">
             <input value={name} onChange={(e) => setName(e.target.value)} />
@@ -146,9 +148,17 @@ export default function App() {
   const match = pathname.match(
     /^\/simulations\/([^/]+)\/(lab|results|financials)$/,
   );
-  const currentNav = nav.find((n) => n.path === pathname);
+  const viewer = state.workspace.role === "viewer";
+  const showStudies = state.studiesEnabled !== false;
+  const studyPath = pathname.match(/^\/studies(?:\/([^/]+))?$/);
+  const currentNav = nav.find((n) => n.path === (studyPath ? "/studies" : pathname));
   let content;
-  if (pathname === "/financials" || match?.[2] === "financials")
+  if (studyPath && showStudies)
+    content = <Studies key={pathname} id={studyPath[1]} viewer={viewer} datasets={state.datasets} offers={state.offers} navigate={navigate}/>;
+  else if (viewer && pathname !== "/settings/privacy" && match?.[2] !== "results")
+    content = <><h1>Relatórios compartilhados</h1>{showStudies && <button className="primary" onClick={()=>navigate("/studies")}>Ver estudos</button>}
+     {state.simulations.map(s=><Card key={s.id}><button onClick={()=>navigate("/simulations/"+s.id+"/results")}>{s.offer.title}</button></Card>)}</>;
+  else if (pathname === "/financials" || match?.[2] === "financials")
     content = match && !state.simulations.some((s) => s.id === match[1])
       ? <Notice>Simulação não encontrada neste workspace.</Notice>
       : <Financial key={match?.[1] ?? "standalone"} saved={state.financials} onSave={refresh}
@@ -187,6 +197,7 @@ export default function App() {
       <SimulationView
         key={match[1]}
         id={match[1]}
+        viewer={viewer} queued={state.queueEnabled}
         view={match[2]}
         navigate={navigate}
       />
@@ -285,19 +296,18 @@ export default function App() {
           <div>
             <div className="eyebrow">SEU ESPAÇO DE EXPERIMENTAÇÃO</div>
             <h1>
-              Antes da próxima decisão,
-              <br />
-              explore as possibilidades.
+              O que você quer decidir?
             </h1>
-            <p>Dados que contextualizam. Cenários que esclarecem.</p>
+            <p>Compare propostas por perfil, investigue uma jornada ou calcule o impacto mensal.</p>
           </div>
+          <div className="actions">
+          {showStudies && <button className="primary" onClick={()=>navigate("/studies")}><Scale size={17}/>Comparar propostas</button>}
           <button
-            className="primary"
             onClick={() => navigate("/simulations/new")}
           >
             <Plus size={17} />
             Nova simulação
-          </button>
+          </button></div>
         </div>
         <div className="hero-grid">
           <Card className="finance-hero">
@@ -516,12 +526,12 @@ export default function App() {
         </div>
         <span className="nav-label">VISÃO DO NEGÓCIO</span>
         <nav>
-          {nav.map((n, i) => (
+          {nav.filter(n => (showStudies || n.path!=="/studies") && (!viewer || ["/","/studies"].includes(n.path))).map(n => (
             <div key={n.path}>
-              {i === 2 && <span className="nav-label">CONSUMER LAB</span>}
+              {n.path==="/data/import" && <span className="nav-label">CONSUMER LAB</span>}
               <button
                 className={
-                  pathname === n.path ||
+                  currentNav === n ||
                   (n.path === "/financials" && match?.[2] === "financials") ||
                   (n.path === "/simulations/new" &&
                     match &&
@@ -533,7 +543,7 @@ export default function App() {
               >
                 <n.icon size={19} />
                 {n.label}
-                {i === 1 && <span className="nav-pill">15</span>}
+                {n.path==="/financials" && <span className="nav-pill">15</span>}
               </button>
             </div>
           ))}
