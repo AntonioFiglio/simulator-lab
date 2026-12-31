@@ -1,0 +1,25 @@
+# Disposable test project. Never link to a hosted project or enable external SMTP.
+project_id = "simula-local-suite"
+[api]
+port = 57451
+[db]
+port = 57452
+shadow_port = 57450
+major_version = 17
+[db.pooler]
+port = 57459
+[db.seed]
+enabled = false
+[studio]
+port = 57453
+[local_smtp]
+enabled = true
+port = 57454
+[auth]
+site_url = "http://127.0.0.1:3007"
+[auth.email]
+enable_signup = true
+enable_confirmations = false
+max_frequency = "1s"
+[analytics]
+port = 57457

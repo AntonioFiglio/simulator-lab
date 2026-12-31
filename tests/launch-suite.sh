@@ -3,7 +3,7 @@
 set -euo pipefail
 umask 077
 root="$PWD"
-envfile="${SIMULA_TEST_ENV:-$root/.simula/launch/test.env}"
+envfile="${SIMULA_TEST_ENV:-$root/.simula/local-suite/test.env}"
 [[ -f "$envfile" ]] || { echo "Missing local test environment" >&2; exit 1; }
 # Import only local Supabase parameters. No provider configuration is needed.
 unset OPENAI_API_KEY OFFER_AI_URL OFFER_AI_MODEL OFFER_AI_KEY SIMULA_SESSION SIMULA_AGENT_TOKEN SIMULA_ENCRYPTION_KEY SUPABASE_SERVICE_ROLE_KEY SUPABASE_URL SUPABASE_SECRET_KEY SUPABASE_ANON_KEY SIMULA_LOCAL_SUPABASE
@@ -15,11 +15,11 @@ if(cfg.SUPABASE_URL!=="http://127.0.0.1:57451" || cfg.SIMULA_LOCAL_SUPABASE!=="t
 for(const k of ["SUPABASE_URL","SUPABASE_SECRET_KEY","SUPABASE_ANON_KEY","SIMULA_LOCAL_SUPABASE"]){
  const v=cfg[k];
  if(!v||!/^[a-zA-Z0-9.:/_-]+$/.test(v))throw Error("Missing or invalid "+k);
- console.log("export "+k+"="+v);
+ console.log(k+"="+v);
 }
 JS
 )"
-eval "$settings"
+while IFS= read -r setting; do export "$setting"; done <<< "$settings"
 unset settings
 [[ "${SUPABASE_URL:-}" == http://127.0.0.1:57451 && "${SIMULA_LOCAL_SUPABASE:-}" == true && -n "${SUPABASE_SECRET_KEY:-}" && -n "${SUPABASE_ANON_KEY:-}" ]]
 [[ ! -e apps/web/.env.local && ! -e apps/web/.env && ! -e apps/web/.env.production.local && ! -e apps/web/.env.production ]] || { echo "Use a clean checkout without provider credentials" >&2; exit 1; }
