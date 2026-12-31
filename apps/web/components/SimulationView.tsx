@@ -24,12 +24,14 @@ const decisionNames = {
 export default function SimulationView({
   id,
   view,
-  navigate,
+  navigate, viewer = false, queued = false,
 }: {
+  viewer?: boolean; queued?: boolean;
   id: string;
   view: string;
   navigate: (p: string) => void;
 }) {
+  const [revision, reload] = useState(0);
   const [sim, setSim] = useState<Simulation>();
   const [scenario, setScenario] = useState("current");
   const [start, setStart] = useState(0);
@@ -49,24 +51,27 @@ export default function SimulationView({
     useReplay();
   useEffect(() => {
     let active = true;
+    let timer: ReturnType<typeof setTimeout>;
     async function load() {
       try {
         const s = await api<Simulation>(`simulation/${id}`);
-        if (active) setSim(s);
+        if (active) {
+          setSim(s);
+          if (s.status === "executing" || s.status === "ready") timer = setTimeout(load, 1500);
+        }
       } catch (e) {
-        if (active) setError((e as Error).message);
+        if (active) { setError((e as Error).message); timer = setTimeout(load, 5000); }
       }
     }
     load();
-    const timer = setInterval(load, 1500);
     return () => {
       active = false;
-      clearInterval(timer);
+      clearTimeout(timer);
     };
-  }, [id]);
+  }, [id, revision]);
   useEffect(() => {
     let active = true;
-    if (sim?.processed) {
+    if (!viewer && sim?.processed) {
       setLoadingBatch(true);
       api(`simulation/${id}/replay?scenario=${scenario}&start=${start}`)
         .then((b) => {
@@ -77,7 +82,7 @@ export default function SimulationView({
     return () => {
       active = false;
     };
-  }, [id, scenario, start, sim?.processed]);
+  }, [id, scenario, start, sim?.processed, viewer]);
   const activeDecisions = batchKey === `${id}/${scenario}/${start}` ? batch.decisions : [];
   const filtered = activeDecisions.filter(
     (d) =>
@@ -94,7 +99,10 @@ export default function SimulationView({
   }, [page, filtered.length, sim?.processed]);
   if (!sim) return <Card>{error || "Carregando simulação…"}</Card>;
   const totals = sim.aggregates[scenario],
-    total = totals.buy + totals.reject + totals.undecided;
+    total = totals.buy + totals.reject + totals.undecided,
+    excluded = sim.insufficient?.[scenario] ?? 0,
+    eligible = total - excluded;
+  const pct = (n:number, d:number) => d ? ((100*n)/d).toFixed(1) + "%" : "—";
   const visible = filtered.slice(page, page + 36);
   const chosen = activeDecisions.find((d) => d.customerId === selected);
   const segments = [...new Set(batch.profiles.map((p) => p.segmentId ?? ""))];
@@ -117,7 +125,7 @@ export default function SimulationView({
               : `Processando ${count(sim.processed)} / ${count(sim.total)}`}
         </Badge>
       </div>
-      <div className="tabs">
+      {!viewer && <div className="tabs">
         <button
           className={view === "lab" ? "active" : ""}
           onClick={() => navigate(`/simulations/${id}/lab`)}
@@ -133,7 +141,7 @@ export default function SimulationView({
         <button onClick={() => navigate(`/simulations/${id}/financials`)}>
           Financeiro / Hackathon 15 ↗
         </button>
-      </div>
+      </div>}
       {sim.datasetSynthetic && (
         <Notice>
           BASE FICTÍCIA DE DEMONSTRAÇÃO — os históricos desta simulação não
@@ -150,38 +158,40 @@ export default function SimulationView({
         <Card>
           <progress value={sim.processed} max={sim.total} />
           <p>
-            {count(sim.processed)} de {count(sim.total)} perfis avaliados por
+            {count(sim.processed)} de {count(sim.total)} perfis processados por
             cenário. {sim.error}
           </p>
-          <button
+          {!viewer && <button
             onClick={async () => {
               try {
-                await api(`simulation/${id}/resume`, {});
+                await api(`simulation/${id}/${queued && sim.status !== "partial_failure" ? "cancel" : "resume"}`, {});
+                reload(v => v+1);
                 setError("");
               } catch (e) {
                 setError((e as Error).message);
               }
             }}
           >
-            Retomar processamento
-          </button>
+            {queued && sim.status !== "partial_failure" ? "Cancelar execução" : "Retomar processamento"}
+          </button>}
         </Card>
       )}
       <div className="section-title"><h2>População avaliada</h2><span className="muted">Totais do cenário · independentes do replay e do filtro da amostra</span></div>
       <div className="metrics">
         <Metric
-          label="Avaliados neste cenário"
-          value={count(total)}
-          detail={`Cobertura: ${(sim.total ? (total / sim.total) * 100 : 0).toFixed(1)}%`}
+          label={sim.insufficient ? "Avaliáveis" : "Processados"}
+          value={count(eligible)}
+          detail={`${count(total)} processados · cobertura ${pct(eligible,sim.total)}`}
         />
         <Metric
           label="Aceitações sintéticas"
           value={count(totals.buy)}
-          detail={`${total ? ((totals.buy / total) * 100).toFixed(1) : 0}% de aceitação sintética`}
+          detail={eligible ? pct(totals.buy,eligible) + " de aceitação sintética" : "Sem base para avaliar"}
         />
         <Metric label="Rejeições sintéticas" value={count(totals.reject)} />
-        <Metric label="Indecisos" value={count(totals.undecided)} />
+        <Metric label={sim.insufficient ? "Indecisos" : "Sem decisão"} value={count(totals.undecided - excluded)} detail={sim.insufficient ? count(excluded) + " com dados insuficientes" : "Histórico sem separação"} />
       </div>
+      <p className="hint">{sim.insufficient ? "A aceitação considera apenas perfis avaliáveis. Cada perfil tem peso igual. A faixa histórica inclui todas as categorias." : "Nesta versão antiga, indecisão e histórico insuficiente eram registrados juntos. Taxas usam todos os processados."}</p>
       <div className="toolbar">
         <Field label="Cenário">
           <select
@@ -199,7 +209,7 @@ export default function SimulationView({
             ))}
           </select>
         </Field>
-        <Field label="Filtrar amostra por segmento">
+        {!viewer && <><Field label="Filtrar amostra por segmento">
           <select
             value={segment}
             onChange={(e) => {
@@ -216,9 +226,9 @@ export default function SimulationView({
         <a className="button" href={`/api/simulation/${id}/export`}>
           <Download size={16} />
           Exportar evidências
-        </a>
+        </a></>}
       </div>
-      {view === "lab" && (
+      {!viewer && view === "lab" && (
         <div className="simulation-lab-layout">
           <Card className="world-card">
             <div className="world-toolbar">
@@ -249,7 +259,7 @@ export default function SimulationView({
             <div className="sample-outcomes">
               {(["buy", "undecided", "reject"] as const).map((d) => (
                 <div key={d} className={`sample-outcome ${d}`}>
-                  <span>{decisionNames[d]}</span><strong>{sampleTotals[d]} <small>/ {visible.length}</small></strong>
+                  <span>{d==="undecided" ? "Sem decisão" : decisionNames[d]}</span><strong>{sampleTotals[d]} <small>/ {visible.length}</small></strong>
                   <span>{visible.length ? (100 * sampleTotals[d] / visible.length).toFixed(1) : "0"}% da amostra</span>
                 </div>
               ))}
@@ -320,7 +330,7 @@ export default function SimulationView({
                       : "green"
                 }
               >
-                {decisionNames[chosen.decision]}
+                {chosen.insufficientReason ?? decisionNames[chosen.decision]}
               </Badge>
               <h3>Razões e evidências</h3>
               {chosen.reasons.map((r, i) => (
@@ -352,7 +362,7 @@ export default function SimulationView({
           )}
         </div>
       )}
-      <Card className="decisions-card">
+      {!viewer && <Card className="decisions-card">
         <div className="section-title">
           <h2>
             {view === "lab"
@@ -403,7 +413,7 @@ export default function SimulationView({
                             : "amber"
                       }
                     >
-                      {decisionNames[d.decision]}
+                      {d.insufficientReason ?? decisionNames[d.decision]}
                     </Badge>
                   </td>
                   <td>{d.affinityScore === undefined ? "Desconhecida" : `${d.affinityScore.toFixed(2)} / 1`}</td>
@@ -419,14 +429,14 @@ export default function SimulationView({
           </p>
         )}
         <button disabled={loadingBatch} onClick={next}>Próxima amostra →</button>
-      </Card>
+      </Card>}
       <Card>
         {chosen && view !== "lab" && (
           <div className="two-columns">
             <section>
               <h2>
                 {chosen.customerId.slice(0, 12)} ·{" "}
-                {decisionNames[chosen.decision]}
+                {chosen.insufficientReason ?? decisionNames[chosen.decision]}
               </h2>
               {chosen.reasons.map((r, i) => (
                 <p key={i}>
@@ -454,22 +464,23 @@ export default function SimulationView({
                 <th>Cenário</th>
                 <th>Aceitam</th>
                 <th>Rejeitam</th>
-                <th>Indecisos</th>
+                <th>{sim.insufficient ? "Indecisos" : "Sem decisão"}</th><th>Insuficientes</th>
                 <th>Aceitação sintética</th>
               </tr>
             </thead>
             <tbody>
               {sim.scenarios.map((s) => {
                 const a = sim.aggregates[s.id],
-                  n = a.buy + a.reject + a.undecided;
+                  missing = sim.insufficient?.[s.id] ?? 0,
+                  n = a.buy + a.reject + a.undecided - missing;
                 return (
                   <tr key={s.id}>
                     <td>{s.name}</td>
                     <td>{count(a.buy)}</td>
                     <td>{count(a.reject)}</td>
-                    <td>{count(a.undecided)}</td>
+                    <td>{count(a.undecided-missing)}</td><td>{sim.insufficient ? count(missing) : "—"}</td>
                     <td>
-                      {n ? ((a.buy / n) * 100).toFixed(1) : 0}%
+                      {pct(a.buy,n)}
                       <div className="bar">
                         <span
                           style={{ width: `${n ? (a.buy / n) * 100 : 0}%` }}
@@ -496,22 +507,23 @@ export default function SimulationView({
                 <th>Segmento</th>
                 <th>Aceitam</th>
                 <th>Rejeitam</th>
-                <th>Indecisos</th>
+                <th>{sim.insufficient ? "Indecisos" : "Sem decisão"}</th><th>Insuficientes</th>
                 <th>Aceitação sintética</th>
               </tr>
             </thead>
             <tbody>
               {Object.entries(sim.segmentAggregates?.[scenario] ?? {}).map(
                 ([segment, a]) => {
-                  const n = a.buy + a.reject + a.undecided;
+                  const missing = sim.segmentInsufficient?.[scenario]?.[segment] ?? 0;
+                  const n = a.buy + a.reject + a.undecided - missing;
                   return (
                     <tr key={segment}>
                       <td>{segment}</td>
                       <td>{count(a.buy)}</td>
                       <td>{count(a.reject)}</td>
-                      <td>{count(a.undecided)}</td>
+                      <td>{count(a.undecided-missing)}</td><td>{sim.insufficient ? count(missing) : "—"}</td>
                       <td>
-                        {n ? ((100 * a.buy) / n).toFixed(1) : 0}%
+                        {pct(a.buy,n)}
                         <div className="bar">
                           <span
                             style={{ width: `${n ? (100 * a.buy) / n : 0}%` }}

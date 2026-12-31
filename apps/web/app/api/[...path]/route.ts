@@ -323,6 +323,8 @@ async function handle(
         segments: body.segments,
         status: "ready",
         processed: 0,
+        insufficient: {},
+        segmentInsufficient: {},
         total,
         createdAt: new Date().toISOString(),
         financialParameters: { discount: body.discount, costIncrease: body.costIncrease },

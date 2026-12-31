@@ -16,3 +16,21 @@ test("demonstration has diverse repeatable attributes without a cliff at 90 reai
     decide(p, sim, { id:"current", price, name:"Atual" }).decision === "buy").length;
   assert.ok(Math.abs(purchases(90) - purchases(90.01)) < 15);
 });
+
+test("missing evidence is distinct from ambivalence, without a fabricated score", () => {
+  const p = demoDataset("test").profiles[0];
+  const scenario = { id:"current", name:"Atual", price:2 };
+  const run = (category:string) => decide(p, {offer:{category}} as Simulation, scenario);
+  Object.assign(p.features, { ordersCount:1, daysSinceLastPurchase:2, usualPriceRange:[1,2], favoriteCategories:["A"] });
+  const undecided = run("B");
+  assert.equal(undecided.decision, "undecided");
+  assert.equal(undecided.insufficientReason, undefined);
+  assert.equal(undecided.affinityScore, 0.65);
+  for (const modify of [{}, {favoriteCategories:[]}, {favoriteCategories:["A"], usualPriceRange:[0,0]}]) {
+    Object.assign(p.features, modify);
+    const result = run(Object.keys(modify).length ? "A":" ");
+    assert.equal(result.decision, "undecided");
+    assert.ok(result.insufficientReason);
+    assert.equal(result.affinityScore, undefined);
+  }
+});

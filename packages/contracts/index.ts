@@ -22,6 +22,7 @@ export type CustomerProfile = {
     usualPriceRange?: [number, number];
   };
   purchaseHistoryIds: string[];
+  evidence?: { rangeAndRecency: string[]; categories: Record<string, string> };
   datasetVersion: string;
 };
 export type Dataset = {
@@ -64,6 +65,7 @@ export type CustomerDecision = {
   scenarioId: string;
   customerId: string;
   decision: Decision;
+  insufficientReason?: string;
   affinityScore?: number;
   reasons: { text: string; basis: EvidenceType; sourceIds?: string[] }[];
   modelVersion: string;
@@ -134,6 +136,8 @@ export type Simulation = {
   createdAt: string;
   financialParameters?: { discount: number; costIncrease: number };
   scenarios: { id: string; name: string; price: number; unitCost?: number }[];
+  insufficient?: Record<string, number>;
+  segmentInsufficient?: Record<string, Record<string, number>>;
   segmentAggregates?: Record<string, Record<string, Record<Decision, number>>>;
   aggregates: Record<string, Record<Decision, number>>;
 };

@@ -24,6 +24,14 @@ export function profileDataset(dataset: Dataset): Dataset {
       id,
       datasetVersion: dataset.version,
       purchaseHistoryIds: rows.map((r) => r.id),
+      evidence: {
+        rangeAndRecency: [...new Set([
+          rows.reduce((a,b) => a.unitPrice < b.unitPrice ? a : b).id,
+          rows.reduce((a,b) => a.unitPrice > b.unitPrice ? a : b).id,
+          rows.reduce((a,b) => +new Date(a.purchasedAt) > +new Date(b.purchasedAt) ? a : b).id,
+        ])],
+        categories: Object.fromEntries(rows.filter(r=>r.category).map(r=>[r.category!.toLowerCase(),r.id])),
+      },
       features: {
         ordersCount,
         totalSpent,
