@@ -1,0 +1,218 @@
+.study-editor {
+  --se-detail: #4b5b6c;
+  --se-edge: #b5c4cd;
+  overflow-wrap: anywhere;
+}
+
+.study-editor fieldset, .study-editor .field, .study-editor .se-save > div {
+  min-width: 0;
+}
+
+.study-editor p {
+  color: var(--se-detail);
+  font-size: 13px;
+  max-width: 85ch;
+}
+
+.study-editor :is(input, select, textarea) {
+  border-color: var(--se-edge);
+}
+
+.study-editor textarea {
+  resize: vertical;
+}
+
+.study-editor .se-index, .study-editor .se-row strong span {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  background: var(--primary-soft);
+  color: var(--primary);
+  border-radius: var(--radius-md);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.study-editor .se-criterion, .study-editor .se-row, .study-editor .se-save,
+.study-editor .se-actions, .study-editor .se-row strong {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.study-editor .se-criterion {
+  margin-top: var(--space-2);
+  color: var(--se-detail);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.study-editor .se-row, .study-editor .se-save {
+  justify-content: space-between;
+}
+
+.study-editor .se-remove {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  padding: 0;
+  color: var(--se-detail);
+}
+
+.study-editor .se-remove:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.study-editor .se-add {
+  margin-top: var(--space-4);
+  border-color: var(--se-edge);
+  color: var(--primary);
+  font-size: 13px;
+}
+
+.study-editor .se-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  gap: var(--space-4);
+}
+
+.study-editor .se-item {
+  padding: 0 var(--space-4) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-subtle);
+}
+
+.study-editor .se-row {
+  min-height: 60px;
+  margin-bottom: var(--space-4);
+  border-bottom: 1px solid var(--border);
+}
+
+.study-editor .se-row strong span {
+  background: var(--primary);
+  color: var(--surface);
+}
+
+.study-editor .se-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.study-editor .se-pair :is(input, select) {
+  padding-inline: 8px;
+}
+
+.study-editor .se-checks {
+  padding-top: var(--space-4);
+  margin-top: var(--space-4);
+  border-top: 1px solid var(--border-strong);
+}
+
+.study-editor .se-checks .field:last-child {
+  margin-bottom: 0;
+}
+
+.study-editor .se-checks .field > span {
+  color: var(--ink);
+}
+
+.study-editor summary {
+  cursor: pointer;
+  color: var(--primary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.study-editor summary:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 3px;
+}
+
+.study-editor summary svg {
+  display: inline;
+  vertical-align: middle;
+  margin-right: 4px;
+}
+
+.study-editor details[open] summary {
+  margin-bottom: var(--space-4);
+}
+
+.study-editor .se-tip, .study-editor .se-import, .study-editor .se-reference {
+  background: #ecf6f2;
+  color: var(--primary-strong);
+  font-size: 13px;
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  margin-bottom: var(--space-4);
+  max-width: none;
+}
+
+.study-editor .se-import [role="status"]:not(:empty) {
+  margin-top: var(--space-3);
+}
+
+.study-editor .se-reference p {
+  margin-bottom: var(--space-2);
+}
+
+.study-editor .se-save {
+  border-top: 3px solid var(--primary);
+  flex-wrap: wrap;
+}
+
+.study-editor .se-save h2 {
+  margin-bottom: var(--space-2);
+}
+
+.study-editor .se-save .checkbox {
+  font-size: 14px;
+  margin-bottom: 0;
+}
+
+.study-editor input[type="checkbox"] {
+  flex-shrink: 0;
+}
+
+.study-editor .se-save .error {
+  margin: var(--space-4) 0 0;
+  color: #8a2d24;
+}
+
+.study-editor .se-actions {
+  flex-wrap: wrap;
+}
+
+@media (max-width: 700px) {
+  .study-editor .se-grid, .study-editor .se-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .study-editor .se-save, .study-editor .se-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .study-editor .se-actions {
+    margin-top: var(--space-3);
+  }
+
+  .study-editor :is(select, textarea, input:not([type="checkbox"])) {
+    font-size: 16px;
+  }
+
+  .study-editor button, .study-editor summary {
+    min-height: 44px;
+  }
+
+  .study-editor .se-item {
+    padding-inline: var(--space-3);
+  }
+}
