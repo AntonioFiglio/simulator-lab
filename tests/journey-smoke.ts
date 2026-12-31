@@ -1,4 +1,6 @@
 import { chromium } from "playwright";
+import { insertBatch, list, put, remove } from "../apps/web/lib/db";
+import { randomBytes } from "node:crypto";
 import { resolve } from "node:path";
 import { access } from "node:fs/promises";
 import assert from "node:assert/strict";
@@ -18,6 +20,20 @@ const actions: AgentAction[] = [
   { type: "finish" },
 ];
 async function main() {
+  assert.equal(process.env.SUPABASE_URL, "http://127.0.0.1:57451");
+  const w = randomBytes(32).toString("hex");
+  try {
+    await put(w, "workspace", "info", { name: "Atomic trials" });
+    await put(w, "agent_trial", "saved", { id: "saved", tokens: 100 });
+    await assert.rejects(
+      insertBatch(w, "agent_trial", [{ id: "first" }, { id: "saved" }]),
+    );
+    assert.deepEqual(await list(w, "agent_trial"), [
+      { id: "saved", tokens: 100 },
+    ]);
+  } finally {
+    await remove(w);
+  }
   const dir = resolve(".simula/launch/artifacts");
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 390, height: 880 } });

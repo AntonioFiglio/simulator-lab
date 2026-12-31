@@ -24,6 +24,20 @@ export async function put(
     );
   if (error) storageFailure(error);
 }
+// One statement for the whole batch. A conflict must never replace a saved trial.
+export async function insertBatch(
+  workspace: string,
+  kind: string,
+  items: { id: string }[],
+) {
+  scope(workspace, kind);
+  const rows = items.map((item) => ({
+    workspace, kind, id: item.id, data: encodeRecord(item),
+  }));
+  const { error } = await supabaseAdmin().from(table).insert(rows);
+  if (error) storageFailure(error);
+}
+
 export async function get<T>(
   workspace: string,
   kind: string,

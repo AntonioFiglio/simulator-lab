@@ -16,6 +16,9 @@ function memory() {
     async put(w: string, k: string, id: string, d: unknown) {
       m.set(key(w, k, id), structuredClone(d));
     },
+    async insertBatch(w: string, k: string, items: { id: string }[]) {
+      for (const item of items) m.set(key(w, k, item.id), structuredClone(item));
+    },
     async list<T>(w: string, k: string) {
       return [...m]
         .filter(([key]) => key.startsWith(`${w}:${k}:`))

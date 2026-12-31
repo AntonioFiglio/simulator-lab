@@ -32,6 +32,9 @@ function lab(t: TestContext) {
     async put(w: string, k: string, id: string, value: unknown) {
       records.set([w, k, id].join(":"), structuredClone(value));
     },
+    async insertBatch(w: string, k: string, items: { id: string }[]) {
+      for (const item of items) await db.put(w, k, item.id, item);
+    },
     async list<T>(w: string, k: string) {
       return [...records]
         .filter(([key]) => key.startsWith(w + ":" + k + ":"))
@@ -72,6 +75,18 @@ function lab(t: TestContext) {
   }
   return { ws, db, studyId, study, request };
 }
+test("a failed batch does not leave a partial study and can be retried", async (t) => {
+  const { db, studyId, request } = lab(t);
+  const insert = db.insertBatch;
+  db.insertBatch = async () => {
+    throw Error("batch unavailable");
+  };
+  await assert.rejects(request("batch", { studyId }), /batch unavailable/);
+  assert.equal((await request()).data.runs.length, 0);
+  db.insertBatch = insert;
+  assert.equal((await request("batch", { studyId })).data.runs.length, 12);
+});
+
 test("study plan pairs 12 trials with 12 generic controls and records guidance without leaking free text to the executor", async (t) => {
   const { studyId, request } = lab(t);
   const { status, data } = await request("batch", { studyId, controls: true });

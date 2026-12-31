@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
-import { get, put, list } from "../../apps/web/lib/db";
+import { get, put, list, insertBatch } from "../../apps/web/lib/db";
 import {
   agentEnabled,
   compatibleTrial,
@@ -49,7 +49,7 @@ function executable(run: TrialRun) {
   const { variantName, funding, ...data } = run;
   return { ...data, persona: executorPersona(run), events: [] };
 }
-export function createAgentAccess(storage = { get, put, list }) {
+export function createAgentAccess(storage = { get, put, list, insertBatch }) {
   const handler = createAgentHandler(storage);
   return async function handleAgentAccess(req: NextRequest, path: string[]) {
     const match = /^Bearer ([a-f0-9]{64})\.([a-f0-9]{64})$/.exec(
@@ -85,7 +85,7 @@ export function createAgentAccess(storage = { get, put, list }) {
   };
 }
 
-export function createAgentHandler(storage = { get, put, list }) {
+export function createAgentHandler(storage = { get, put, list, insertBatch }) {
   const { get, put, list } = storage;
   return async function handleAgents(
     req: NextRequest,
@@ -176,8 +176,7 @@ export function createAgentHandler(storage = { get, put, list }) {
         } else runs = planTrials();
         const check = financialBudget(existing, runs[0].studyId, runs.length);
         if (check.error) return fail(check.error, 409);
-        for (const run of runs)
-          await put(workspace, "agent_trial", run.id, run);
+        await storage.insertBatch(workspace, "agent_trial", runs);
         return json({ runs });
       }
       if (path.length !== 2) return missing();
