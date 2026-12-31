@@ -62,7 +62,7 @@ run_test uploads-live
 run_test profile-pages-live
 SIMULA_QUEUE_MODE=true run_test queue-live
 start_server
-for spec in accounts-smoke uploads-smoke study-smoke validation-smoke launch-smoke journey-smoke;do
+for spec in accounts-smoke uploads-smoke upload-limits-live study-smoke validation-smoke launch-smoke journey-smoke;do
   run_test "$spec"
 done
 (cd "$proof" && run_test live-smoke && run_test study-rollback)
