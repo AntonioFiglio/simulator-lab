@@ -242,3 +242,13 @@ export function replayBooking(events: ActionEvent[]): FixtureState {
   }
   return state;
 }
+
+// Earlier records may have marked an exhausted budget as completed.
+export function isTrialInterruption(run: Pick<TrialRun, "outcome" | "status">) {
+  return (
+    run.status === "failed" ||
+    ["executor_error", "action_limit", "token_limit", "timeout"].includes(
+      run.outcome ?? "",
+    )
+  );
+}

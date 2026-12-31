@@ -14,7 +14,12 @@ import {
   trialTokenLimit,
   type TrialRun,
 } from "../../packages/agent-runtime";
-import { studyVersion, studySchema, type Study } from "../../packages/studies";
+import {
+  studyVersion,
+  studySchema,
+  hasBookingContrast,
+  type Study,
+} from "../../packages/studies";
 import {
   batchSchema,
   planTrials,
@@ -157,6 +162,10 @@ export function createAgentHandler(storage = { get, put, list, insertBatch }) {
           const input = studySchema.parse(study.input);
           if (input.profiles.length !== 3 || input.variants.length !== 2)
             return fail("A jornada requer três perfis e duas alternativas.");
+          if (!hasBookingContrast(input))
+            return fail(
+              "Em Orientação inicial, marque Sim para uma versão e Não para a outra. Revise uma cópia do estudo.",
+            );
           if (body.target === "partner" && !partnerEnabled())
             return fail("Sandbox não autorizado.", 403);
           runs = planTrials(
@@ -281,9 +290,9 @@ export function createAgentHandler(storage = { get, put, list, insertBatch }) {
         run.status =
           run.outcome === "cancelled"
             ? "cancelled"
-            : run.outcome === "executor_error" || run.outcome === "timeout"
-              ? "failed"
-              : "completed";
+            : run.outcome === "finished"
+              ? "completed"
+              : "failed";
       } else return fail("Operação inválida.", 404);
       await put(workspace, "agent_trial", id, run);
       return json({ run: show(run) });

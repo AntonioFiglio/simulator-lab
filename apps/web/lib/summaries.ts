@@ -1,6 +1,6 @@
 import "server-only";
 import type {Dataset,Simulation,CustomerDecision} from "@packages/contracts";
-import type {Study,StudySummary} from "@packages/studies";
+import {hasBookingContrast, type Study, type StudySummary} from "../../../packages/studies";
 
 export function summarizeDataset({purchases,profiles,...metadata}:Dataset) {
  const segments = new Map<string,number>(), anonymous = new Map<string,number>();
@@ -22,7 +22,7 @@ export function summarizeDataset({purchases,profiles,...metadata}:Dataset) {
 
 export function summarizeStudy({id,createdAt,parentId,input,result}:Study):StudySummary{
  return {id,createdAt,parentId,question:input.question,kind:input.kind,profiles:input.profiles.length,
-  variants:input.variants.length,verdict:result.verdict,leaders:result.leaders,coverage:result.coverage};
+  variants:input.variants.length,bookingContrast:hasBookingContrast(input),verdict:result.verdict,leaders:result.leaders,coverage:result.coverage};
 }
 
 export function exportSimulation(simulation:Simulation,load:(id:string)=>Promise<CustomerDecision[]|undefined>){

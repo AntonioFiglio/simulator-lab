@@ -2,6 +2,7 @@
 import { useEffect, useState, useRef } from "react";
 import {
   trialTokenLimit,
+  isTrialInterruption,
   type AgentBudget,
   type TrialRun,
 } from "@packages/agent-runtime";
@@ -78,7 +79,12 @@ export default function Agents({
         .then((list) => {
           if (mounted.current)
             setStudies(
-              list.filter((s) => s.profiles === 3 && s.variants === 2),
+              list.filter(
+                (s) =>
+                  s.profiles === 3 &&
+                  s.variants === 2 &&
+                  s.bookingContrast !== false,
+              ),
             );
         })
         .catch((e) => setError(e.message));
@@ -162,9 +168,9 @@ export default function Agents({
         )}
         {selected && (
           <Notice>
-            A agenda testa apenas a orientação inicial. Se esse critério estiver
-            ausente, A fica sem guia e B recebe o guia. Preços, outras funções e
-            textos da proposta não são testados pelo navegador.
+            A agenda testa apenas o critério Orientação inicial. Marque Sim em
+            uma versão e Não na outra. Preços, outras funções e textos da
+            proposta não são testados pelo navegador.
           </Notice>
         )}
         {enabled && (
@@ -312,17 +318,18 @@ export default function Agents({
             {[false, true].map((control) => {
               const group = completed.filter((r) => !!r.control === control);
               if (!group.length) return null;
+              const valid = group.filter((r) => !isTrialInterruption(r));
               return (
                 <section key={String(control)}>
                   <h3>{control ? "Controle genérico" : "Perfis sintéticos"}</h3>
                   <p>
-                    {group.filter((r) => r.evaluation?.success).length} de{" "}
-                    {group.length} conclusões verificadas ·{" "}
-                    {group.filter((r) => r.status === "failed").length} falhas
-                    técnicas
+                    {valid.filter((r) => r.evaluation?.success).length} de{" "}
+                    {valid.length} conclusões verificadas ·{" "}
+                    {group.length - valid.length} interrupções técnicas ou por
+                    limite
                   </p>
                   {(["A", "B"] as const).map((v) => {
-                    const version = group.filter((r) => r.variant === v);
+                    const version = valid.filter((r) => r.variant === v);
                     return (
                       <p key={v}>
                         {v} ·{" "}
@@ -340,8 +347,8 @@ export default function Agents({
             })}
           </div>
           <p>
-            Totais dos lotes do estudo, sem cancelamentos. Falhas técnicas não
-            demonstram dificuldades dos clientes.
+            As conclusões consideram as tentativas avaliáveis. Cancelamentos,
+            falhas técnicas e limites do executor ficam fora da comparação.
           </p>
         </Card>
       )}

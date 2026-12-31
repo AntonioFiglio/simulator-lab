@@ -5,7 +5,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runBrowserTrial, runAgentBatch } from "../services/agents/run";
 import { removeTrialArtifacts } from "../services/agents/api";
-import { type AgentAction, type FixtureState } from "../packages/agent-runtime";
+import {
+  isTrialInterruption,
+  type AgentAction,
+  type FixtureState,
+} from "../packages/agent-runtime";
 import { test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { NextRequest } from "next/server";
@@ -698,4 +702,67 @@ test("the real runner stops before the provider when financial authorization cha
   assert.match(run.error, /financeira/);
   assert.equal(run.tokens, 0);
   assert.equal(unexpectedCalls, 0);
+});
+
+test("missing provider key cannot reserve any trial budget", async (t) => {
+  lab(t);
+  Object.assign(process.env, {
+    SIMULA_AGENT_TOKEN: "test",
+    SIMULA_BASE_URL: "http://127.0.0.1:3007",
+    OFFER_AI_URL: "https://provider.invalid",
+    OFFER_AI_MODEL: "test-model",
+  });
+  const fetch = t.mock.method(globalThis, "fetch", async () => {
+    throw Error("unexpected call");
+  });
+  delete process.env.OFFER_AI_KEY;
+  await assert.rejects(runAgentBatch(), /OFFER_AI_KEY/);
+  process.env.OFFER_AI_KEY = "  ";
+  await assert.rejects(runAgentBatch(), /OFFER_AI_KEY/);
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("booking contrast must be explicit in the study before creating a trial", async (t) => {
+  const { studyId, db, ws, study, request } = lab(t);
+  for (const [label, a, b] of [
+    ["Preço", "yes", "no"],
+    ["Orientação inicial", "no", "no"],
+    ["Orientação inicial", "yes", "yes"],
+    ["Orientação inicial", "unknown", "yes"],
+    ["Orientação inicial", "no", "unknown"],
+  ] as const) {
+    const input = structuredClone(onboardingStudy);
+    input.criteria[0] = label;
+    input.variants[0].answers[0] = a;
+    input.variants[1].answers[0] = b;
+    await db.put(ws, "study", studyId, {
+      ...study,
+      input,
+      result: evaluateStudy(input),
+    });
+    assert.equal((await request("batch", { studyId })).status, 400);
+    assert.equal((await request()).data.runs.length, 0);
+  }
+  assert.equal((await request("batch", {})).data.runs.length, 6);
+});
+
+test("budget and action limits are inconclusive interruptions, never completed trials", async (t) => {
+  const { studyId, request } = lab(t);
+  const {
+    data: { runs },
+  } = await request("batch", { studyId });
+  for (const [i, outcome] of ["action_limit", "token_limit"].entries()) {
+    const path = runs[i].id;
+    await request(path + "/claim", {});
+    const {
+      data: { run },
+    } = await request(path + "/result", {
+      outcome,
+      durationMs: 100,
+      model: "local",
+    });
+    assert.equal(run.status, "failed");
+    assert.equal(isTrialInterruption({ ...run, status: "completed" }), true);
+    assert.equal(run.evaluation.success, false);
+  }
 });

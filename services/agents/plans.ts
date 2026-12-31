@@ -119,7 +119,7 @@ export function planTrials(
                   variantName: offer?.name,
                 }
               : {}),
-            guided: answer === "yes" || (answer !== "no" && variant === "B"),
+            guided: study ? answer === "yes" : variant === "B",
             profileIndex,
             repetition,
             control,

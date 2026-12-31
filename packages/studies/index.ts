@@ -16,4 +16,5 @@ export type StudySummary = Pick<Study, "id" | "createdAt" | "parentId"> &
   Pick<StudyResult, "verdict" | "leaders" | "coverage"> & {
     profiles: number;
     variants: number;
+    bookingContrast?: boolean;
   };

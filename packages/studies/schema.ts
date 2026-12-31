@@ -139,6 +139,15 @@ export type StudyInput = z.infer<typeof studySchema>;
 export type StudyProfile = StudyInput["profiles"][number];
 export type StudyVariant = StudyInput["variants"][number];
 
+export function hasBookingContrast(input: StudyInput) {
+  if (input.profiles.length !== 3 || input.variants.length !== 2) return false;
+  const index = input.criteria
+    .map(normalized)
+    .indexOf(normalized("Orientação inicial"));
+  const [a, b] = input.variants.map((variant) => variant.answers[index]);
+  return (a === "yes" && b === "no") || (a === "no" && b === "yes");
+}
+
 export const exampleStudy: StudyInput = {
   question: "Qual plano de agenda atende melhor a cada equipe de serviços?",
   kind: "subscription",

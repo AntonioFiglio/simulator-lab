@@ -172,6 +172,7 @@ export async function runBrowserTrial(
 }
 export async function runAgentBatch() {
   const base = process.env.SIMULA_BASE_URL ?? "http://127.0.0.1:3000";
+  const providerKey = process.env.OFFER_AI_KEY?.trim();
   const u = new URL(base);
   if (
     !["127.0.0.1", "localhost"].includes(u.hostname) ||
@@ -185,12 +186,13 @@ export async function runAgentBatch() {
     throw Error("Executor piloto exige servidor local.");
   if (
     !(process.env.SIMULA_AGENT_TOKEN || process.env.SIMULA_SESSION) ||
+    !providerKey ||
     !process.env.OFFER_AI_URL ||
     !process.env.OFFER_AI_MODEL?.trim() ||
     process.env.OFFER_AI_MODEL.length > 200
   )
     throw Error(
-      "Configure SIMULA_AGENT_TOKEN ou SIMULA_SESSION, OFFER_AI_URL, OFFER_AI_MODEL e credencial do provedor.",
+      "Configure SIMULA_AGENT_TOKEN ou SIMULA_SESSION, OFFER_AI_URL, OFFER_AI_MODEL e OFFER_AI_KEY.",
     );
   const endpoint = new URL(process.env.OFFER_AI_URL);
   if (endpoint.protocol !== "https:") throw Error("Provedor exige HTTPS.");
@@ -246,7 +248,7 @@ export async function runAgentBatch() {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            Authorization: `Bearer ${process.env.OFFER_AI_KEY ?? ""}`,
+            Authorization: `Bearer ${providerKey}`,
           },
           signal: AbortSignal.any([signal, AbortSignal.timeout(20000)]),
           redirect: "error",

@@ -8,6 +8,7 @@ import {
   periods,
   exampleStudy,
   onboardingStudy,
+  hasBookingContrast,
   type Study,
   type StudyInput,
   type StudySummary,
@@ -242,7 +243,7 @@ export default function Studies({
         )}
         {!viewer && (
           <>
-            {input.profiles.length === 3 && input.variants.length === 2 && (
+            {hasBookingContrast(input) && (
               <button onClick={() => navigate("/agents/" + study.id)}>
                 Testar agenda A/B
               </button>
