@@ -146,3 +146,21 @@
     color: inherit;
   }
 }
+
+@media print {
+  @page { size: A4; margin: 14mm; }
+  .report :is(h1, h2, h3) { break-after: avoid; }
+  .report h1 { font-size: 24px; line-height: 1.2; }
+  .report :is(h2, h3) { line-height: 1.25; }
+  .report .card { padding: 16px; }
+  .report .study-track { print-color-adjust: exact; }
+  .report .study-evals { margin-top: 12px; }
+  .report .study-evals > section { padding: 12px; }
+  .report .section-title { margin-bottom: 8px; }
+  .report .section-title h3 { margin-top: 0; }
+  .report .validation-report { break-before: page; break-inside: auto; }
+  .report .validation-report fieldset { display: block; }
+  .report .validation-report .study-evals { break-inside: avoid; }
+  .report .validation-report p { margin: 8px 0; }
+  .report .validation-report .study-evals p { margin: 4px 0; }
+}

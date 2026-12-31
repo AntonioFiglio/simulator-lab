@@ -89,11 +89,14 @@ async function main() {
       JSON.parse(await readFile(await file.path(), "utf8")),
       actual,
     );
+    await page.emulateMedia({ media: "print" });
+    assert.equal(await page.locator(".report button:visible").count(), 0);
     const pdf = await page.pdf({
       format: "A4",
       path: ".simula/launch/relatorio-exemplo.pdf",
     });
     assert.ok(pdf.length > 15000);
+    await page.emulateMedia({ media: "screen" });
     await click(/Revisar uma cópia/);
     const next = await save();
     assert.notEqual(next, id);

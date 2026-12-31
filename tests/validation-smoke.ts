@@ -94,6 +94,13 @@ async function main() {
     await page.getByText(/Margem direta · 50%/).waitFor();
     await width();
     assert.deepEqual(await read(), saved);
+    await page.emulateMedia({media:"print"});
+    const printable = await page.locator(".report").innerText();
+    assert.match(printable,/Observações por alternativa/);
+    assert.match(printable,/cadastro \| dificuldade · 1 de 6/);
+    assert.match(printable,/Reteste fictício sem o bloqueio/);
+    assert.doesNotMatch(printable,/Margem direta|Continuidade comercial|Custo informado|Por alerta confirmado|por método ·|Novo estudo solicitado/);
+    await page.emulateMedia({media:"screen"});
     assert.deepEqual(errors, []);
   } finally {
     try {

@@ -149,6 +149,14 @@ test("matches only normalized stage and type, counts distinct omissions, tracks 
   const { report } = await ok();
   assert.ok(report?.comparable);
   assert.equal(report.humanIssues.length, 3);
+  assert.equal(report.byVariant.length, 2);
+  for (const variant of report.byVariant) {
+    assert.equal(variant.valid, 6);
+    assert.equal(variant.completed, 6);
+    assert.equal(variant.technical, 0);
+    assert.equal(variant.issues.find(i=>i.issue.stage==="cadastro")?.count, 6);
+  }
+  assert.equal(report.byVariant.reduce((n,v) => n + (v.issues.find(i=>i.issue.type==="preço")?.count ?? 0), 0), 1);
   assert.equal(report.profiles.confirmed.length, 2);
   assert.equal(report.control.confirmed.length, 1);
   assert.equal(report.profiles.omitted.length, 1);
@@ -198,6 +206,7 @@ test("technical failures are never human findings, and unknown costs or zero den
   });
   assert.equal(report?.comparable, false);
   assert.equal(report?.humanSessions, 11);
+  assert.equal(report?.byVariant.find(v=>v.technical===1)?.valid, 5);
   assert.equal(report?.humanIssues.length, 0);
   assert.equal(report?.profiles.costPerFinding, null);
   assert.equal(report?.directCost, null);

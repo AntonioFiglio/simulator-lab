@@ -139,6 +139,20 @@ function summarize(p: Protocol, obs: Observation[], followup?: Followup) {
   const sessions = obs.filter((o) => o.outcome !== "technical");
   const unique = (list: Issue[]) => [...new Map(list.map((i) => [issueKey(i), i])).values()];
   const humanIssues = unique(sessions.flatMap((o) => o.issues));
+  const byVariant = [...new Set(p.slots.map(s => s.variant))].map(variant => {
+    const slots = p.slots.filter(s => s.variant === variant);
+    const valid = sessions.filter(o => slots.some(s => s.id === o.slot));
+    const issues = unique(valid.flatMap(o => o.issues)).map(issue => ({
+      issue,
+      count: valid.filter(o => o.issues.some(i => issueKey(i) === issueKey(issue))).length,
+    })).sort((a,b) => b.count - a.count || issueKey(a.issue).localeCompare(issueKey(b.issue), "pt-BR"));
+    return {
+      variant, valid: valid.length, technical: slots.length - valid.length,
+      completed: valid.filter(o => o.outcome === "completed").length,
+      blocked: valid.filter(o => o.outcome === "blocked").length,
+      issues,
+    };
+  });
   const profiles = compare(p.profiles, humanIssues);
   const control = compare(p.control, humanIssues);
   const directCost =
@@ -148,6 +162,7 @@ function summarize(p: Protocol, obs: Observation[], followup?: Followup) {
   const sale = followup?.sale;
   return {
     humanSessions: sessions.length,
+    byVariant,
     humanIssues,
     profiles,
     control,

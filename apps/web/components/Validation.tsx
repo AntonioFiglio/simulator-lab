@@ -121,6 +121,16 @@ function Report({ state }: { state: ValidationState }) {
         {r.humanSessions} sessões válidas · {12 - r.humanSessions} falhas técnicas ·{" "}
         {r.humanIssues.length} dificuldades distintas.
       </p>
+      <h3>Observações por alternativa</h3>
+      <div className="study-evals">
+        {r.byVariant.map(v => <section key={v.variant}>
+          <h3>{v.variant}</h3>
+          <p>{v.completed} conclusões de {v.valid} sessões válidas · {v.blocked} bloqueios · {v.technical} falhas técnicas</p>
+          {!v.issues.length ? <p>Sem dificuldades registradas.</p> : <ul>
+            {v.issues.map(i => <li key={issueKey(i.issue)}>{issueKey(i.issue)} · {i.count} de {v.valid}</li>)}
+          </ul>}
+        </section>)}
+      </div>
       {!r.comparable && (
         <Notice>
           Comparação inconclusiva por falha técnica ou custo desconhecido. Os valores abaixo
@@ -149,34 +159,34 @@ function Report({ state }: { state: ValidationState }) {
               <p>Confirmados · {issueList(m.confirmed)}</p>
               <p>Sem confirmação · {issueList(m.unconfirmed)}</p>
               <p>Omissões · {issueList(m.omitted)}</p>
-              <p>Custo informado · {value(m.cost)}</p>
-              <p>Por alerta confirmado · {value(m.costPerFinding)}</p>
+              <p className="no-print">Custo informado · {value(m.cost)}</p>
+              <p className="no-print">Por alerta confirmado · {value(m.costPerFinding)}</p>
             </section>
           );
         })}
       </div>
-      <h3>Acompanhamento comercial</h3>
+      <h3 className="no-print">Acompanhamento comercial</h3>
       {f ? (
         <>
           <p>
             Mudanças adotadas · {r.adopted} · Retestes · {r.retested} · {when(f.savedAt)}
           </p>
-          <p>Continuidade · {repeatOptions[f.repeat??"unknown"]}</p>
+          <p className="no-print">Continuidade · {repeatOptions[f.repeat??"unknown"]}</p>
           {f.decisions.map((d) => (
             <p key={issueKey(d.issue)}>
               {issueKey(d.issue)} · {actions[d.status]} {d.reason && " · "+d.reason}
             </p>
           ))}
-          <p>
+          <p className="no-print">
             Operação · {value(f.operations)} · Custo direto total · {value(r.directCost)}
           </p>
-          <p>
+          <p className="no-print">
             Venda · {value(f.sale)} · Margem direta ·{" "}
             {r.marginPercent === null ? "Sem dado" : r.marginPercent.toLocaleString("pt-BR") + "%"}
           </p>
         </>
       ) : (
-        <>
+        <div className="no-print">
           <p>
             Registre uma única vez, após decidir sobre as mudanças e conferir os retestes. Deixe
             valores desconhecidos em branco.
@@ -200,7 +210,7 @@ function Report({ state }: { state: ValidationState }) {
           <Amount name="operations" label="Demais custos diretos, incluindo trabalho humano" />
           <Amount name="sale" label="Valor de venda do estudo" />
           <button className="primary">Salvar acompanhamento</button>
-        </>
+        </div>
       )}
     </>
   );
@@ -271,7 +281,7 @@ export default function Validation({ studyId }: { studyId: string }) {
     }
   }
   return (
-    <Card>
+    <Card className={state?.report ? "validation-report" : "no-print"}>
       <h2>Validação com pessoas</h2>
       {!state && (
         <p>
@@ -288,7 +298,7 @@ export default function Validation({ studyId }: { studyId: string }) {
       )}
       {state?.eligible && (
         <>
-          <p>
+          <p className="no-print">
             <small>
               Dados declarados pela equipe. Evite nomes e identificadores. Cada registro é
               definitivo. Para alterar o protocolo, crie uma cópia do estudo.
@@ -301,10 +311,10 @@ export default function Validation({ studyId }: { studyId: string }) {
                 <b>{protocol.task}</b>
               </p>
               <small>
-                {protocol.versions} · {value(protocol.budget)} por método · {protocol.version} ·{" "}
+                {protocol.versions} · <span className="no-print">{value(protocol.budget)} por método · </span>{protocol.version} ·{" "}
                 {when(protocol.savedAt)}
               </small>
-              <details>
+              <details className="no-print">
                 <summary>Distribuição das sessões e registros</summary>
                 <ul>
                   {protocol.slots.map((slot) => {
