@@ -33,8 +33,8 @@ export async function studies(
   workspace: string,
   path: string[],
 ) {
-  if (process.env.SIMULA_STUDIES_DISABLED === "true")
-    throw Error("Estudos desativados.");
+  if (process.env.SIMULA_STUDIES_DISABLED === "true" && req.method !== "GET")
+    throw Error("Estudos em modo de leitura.");
   if (path.length === 1 && path[0] === "profiles" && req.method === "POST") {
     const body = segmentRequest.parse(await req.json());
     const data = await get<Dataset>(workspace, "dataset", body.datasetId);

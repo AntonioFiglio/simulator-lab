@@ -64,11 +64,11 @@ start_server
 for spec in accounts-smoke uploads-smoke study-smoke validation-smoke launch-smoke journey-smoke;do
   run_test "$spec"
 done
-(cd "$proof" && run_test live-smoke)
+(cd "$proof" && run_test live-smoke && run_test study-rollback)
 stop_server
-export SIMULA_AGENT_MODE=false
+export SIMULA_AGENT_MODE=false SIMULA_STUDIES_DISABLED=true
 start_server
-(cd "$proof" && run_test live-ui && run_test ui-smoke)
+(cd "$proof" && run_test live-ui && run_test ui-smoke && run_test study-rollback)
 # Clean up only the session created for this run's restart test.
 (cd "$proof" && node <<'JS'
 const fs=require("node:fs");
@@ -87,7 +87,7 @@ async function call(path,post=false){
 JS
 )
 stop_server
-export SIMULA_QUEUE_MODE=true
+export SIMULA_QUEUE_MODE=true SIMULA_STUDIES_DISABLED=false
 start_server
 run_test queue-smoke
 stop_server

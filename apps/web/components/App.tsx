@@ -159,8 +159,8 @@ export default function App() {
   const agentPath=pathname.match(/^\/agents(?:\/([a-f0-9-]{36}))?$/);
   const currentNav = nav.find((n) => n.path === (agentPath ? "/agents" : studyPath ? "/studies" : pathname));
   let content;
-  if (studyPath && showStudies)
-    content = <Studies key={pathname} id={studyPath[1]} viewer={viewer} datasets={state.datasets} offers={state.offers} navigate={navigate}/>;
+  if (studyPath)
+    content = <Studies key={pathname} id={studyPath[1]} viewer={viewer || !showStudies} datasets={state.datasets} offers={state.offers} navigate={navigate}/>;
   else if (viewer && pathname !== "/settings/privacy" && match?.[2] !== "results")
     content = <><h1>Relatórios compartilhados</h1>{showStudies && <button className="primary" onClick={()=>navigate("/studies")}>Ver estudos</button>}
      {state.simulations.map(s=><Card key={s.id}><button onClick={()=>navigate("/simulations/"+s.id+"/results")}>{s.offer.title}</button></Card>)}</>;
