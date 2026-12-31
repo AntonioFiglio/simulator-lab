@@ -15,6 +15,7 @@ import { profileDataset, segmentDefinitions } from "@packages/profiling";
 import {
   calculateFinancial,
   financialSchema,
+  discountedPrice, increasedCost, moneyAmount,
   provisionalRule,
 } from "@packages/financial-engine";
 import { understandOffer, offerSchema } from "@packages/offer-understanding";
@@ -329,24 +330,23 @@ async function handle(
           {
             id: "current",
             name: "Atual",
-            price: offer.price,
-            unitCost: offer.unitCost,
+            price: moneyAmount(offer.price),
+            unitCost: offer.unitCost === undefined ? undefined : moneyAmount(offer.unitCost),
           },
           {
             id: "discount",
             name: "Desconto comercial",
-            price:
-              Math.round(offer.price * (1 - body.discount / 100) * 100) / 100,
-            unitCost: offer.unitCost,
+            price: discountedPrice(offer.price, body.discount),
+            unitCost: offer.unitCost === undefined ? undefined : moneyAmount(offer.unitCost),
           },
           {
             id: "cost_increase",
             name: "Aumento de custos",
-            price: offer.price,
+            price: moneyAmount(offer.price),
             unitCost:
               offer.unitCost === undefined
                 ? undefined
-                : offer.unitCost * (1 + body.costIncrease / 100),
+                : increasedCost(offer.unitCost, body.costIncrease),
           },
         ],
         aggregates: Object.fromEntries(

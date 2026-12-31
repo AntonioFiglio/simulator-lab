@@ -1,11 +1,16 @@
 import { z } from "zod";
 import type { FinancialInput, FinancialScenario } from "../contracts";
+import {
+  cents, difference, discountedPrice, fromCents, increasedCost, moneyAmount,
+} from "./money";
+export { discountedPrice, increasedCost, moneyAmount };
+
 export const financialSchema = z.object({
   product: z.string().trim().min(1).max(150),
   month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
-  price: z.number().finite().min(0).max(1e9),
+  price: z.number().finite().min(0).max(1e9).transform(moneyAmount),
   quantity: z.number().int().min(0).max(1e9),
-  cost: z.number().finite().min(0).max(1e12),
+  cost: z.number().finite().min(0).max(1e12).transform(moneyAmount),
   discount: z.number().min(0).max(100),
   costIncrease: z.number().min(0).max(1000),
 });
@@ -21,13 +26,13 @@ export type FinancialRule = {
     calculations: FinancialScenario["calculations"];
   };
 };
-const round = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
 export const provisionalRule: FinancialRule = {
-  version: "provisional-monthly-total-v1",
+  version: "provisional-monthly-total-v2",
   official: false,
   calculate(price, quantity, cost) {
-    const revenue = round(price * quantity),
-      result = round(revenue - cost);
+    const revenueCents = cents(price) * BigInt(quantity);
+    const revenue = fromCents(revenueCents);
+    const result = fromCents(revenueCents - cents(cost));
     return {
       outputs: { revenue, cost, result },
       calculations: [
@@ -61,14 +66,12 @@ export function calculateFinancial(
   const i = financialSchema.parse(raw);
   const scenarios = (["current", "discount", "cost_increase"] as const).map(
     (name) => {
-      const price =
-          name === "discount"
-            ? round(i.price * (1 - i.discount / 100))
-            : i.price,
-        cost =
-          name === "cost_increase"
-            ? round(i.cost * (1 + i.costIncrease / 100))
-            : i.cost;
+      const price = name === "discount"
+        ? discountedPrice(i.price, i.discount)
+        : i.price;
+      const cost = name === "cost_increase"
+        ? increasedCost(i.cost, i.costIncrease)
+        : i.cost;
       const computed = rule.calculate(price, i.quantity, cost);
       return {
         id: name,
@@ -85,12 +88,7 @@ export function calculateFinancial(
   );
   for (const s of scenarios)
     for (const key of Object.keys(s.outputs)) {
-      const base = scenarios[0].outputs[key],
-        absolute = round(s.outputs[key] - base);
-      s.deltas[key] = {
-        absolute,
-        relative: base === 0 ? null : round((absolute / Math.abs(base)) * 100),
-      };
+      s.deltas[key] = difference(s.outputs[key], scenarios[0].outputs[key]);
     }
   return scenarios;
 }

@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
-import { Calculator, ArrowRight, Save } from "lucide-react";
-import { calculateFinancial, financialSchema } from "@packages/financial-engine";
+import { Calculator, Save } from "lucide-react";
+import { calculateFinancial, financialSchema, provisionalRule } from "@packages/financial-engine";
 import {
   scenarioLabels,
   type FinancialAnalysis,
@@ -9,8 +9,8 @@ import {
   type Simulation,
 } from "@packages/contracts";
 import { Card, Field, Badge, Notice, money, api } from "./ui";
-type FinancialDraft = Omit<FinancialInput, "quantity" | "cost" | "discount" | "costIncrease"> & {
-  quantity: number | ""; cost: number | ""; discount: number | ""; costIncrease: number | "";
+type FinancialDraft = {
+  [K in keyof FinancialInput]: FinancialInput[K] | "";
 };
 export default function Financial({
   saved,
@@ -21,10 +21,14 @@ export default function Financial({
   onSave: () => void;
   simulation?: Simulation;
 }) {
-  const relevantSaved = saved.filter((s) => simulation ? s.simulationId === simulation.id : !s.simulationId);
+  const relevantSaved = saved
+    .filter((s) => s.simulationId === simulation?.id)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const [history, setHistory] = useState<FinancialAnalysis | undefined>(
+    () => simulation ? relevantSaved[0] : undefined,
+  );
   const [input, setInput] = useState<FinancialDraft>(() => {
-    const latest = simulation ? [...relevantSaved].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] : undefined;
-    if (latest) return latest.input;
+    if (history) return history.input;
     const current = simulation?.scenarios.find((s) => s.id === "current");
     const discounted = simulation?.scenarios.find((s) => s.id === "discount");
     const increased = simulation?.scenarios.find((s) => s.id === "cost_increase");
@@ -43,18 +47,32 @@ export default function Financial({
   });
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  let scenarios: ReturnType<typeof calculateFinancial> = [];
-  try {
-    scenarios = calculateFinancial(financialSchema.parse({
+  // Show the original record even if today's calculation rules have changed.
+  let scenarios = history?.scenarios ?? [];
+  let validation = "";
+  if (!history) {
+    const parsed = financialSchema.safeParse({
       ...input,
-      product: input.product || "Produto",
-    }));
-  } catch {}
-  const update = (key: keyof FinancialInput, v: string) =>
+      product: input.product.trim() || "Produto",
+    });
+    if (parsed.success) {
+      try {
+        scenarios = calculateFinancial(parsed.data);
+      } catch (error) {
+        validation = error instanceof RangeError
+          ? error.message
+          : "Não foi possível calcular os cenários.";
+      }
+    }
+  }
+  const update = (key: keyof FinancialInput, v: string) => {
+    setHistory(undefined);
+    setMessage("");
     setInput((i) => ({
       ...i,
       [key]: key === "product" || key === "month" || v === "" ? v : Number(v),
     }));
+  };
   return (
     <>
       <div className="page-heading">
@@ -85,20 +103,38 @@ export default function Financial({
           </h2>
           <select
             aria-label="Análises salvas"
-            defaultValue=""
+            value={history?.id ?? ""}
             onChange={(e) => {
-              const s = relevantSaved.find((s) => s.id === e.target.value);
-              if (s) setInput(s.input);
+              const record = relevantSaved.find((s) => s.id === e.target.value);
+              if (!record) return;
+              setInput(record.input);
+              setHistory(record);
+              setMessage("");
             }}
           >
-            <option value="">Carregar análise salva</option>
+            <option value="" disabled>Carregar análise salva</option>
             {relevantSaved.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.input.product} · {s.input.month}
+                {s.input.product} · {s.input.month} · {new Date(s.createdAt).toLocaleString("pt-BR")}
               </option>
             ))}
           </select>
         </div>
+        {history ? (
+          <Notice>
+            <strong>Resultados salvos</strong> · {history.ruleVersion}
+            {history.official ? " · oficial" : " · provisória"}. Ao alterar um
+            campo, você inicia uma nova análise com a regra atual. O histórico
+            permanece intacto.
+          </Notice>
+        ) : (
+          <p className="hint">
+            Regra provisória {provisionalRule.version}. O preço e o custo de
+            entrada são arredondados a centavos antes de aplicar os percentuais.
+            Os valores ajustados são arredondados novamente, antes de calcular os
+            totais. Em caso de empate, o arredondamento se afasta de zero.
+          </p>
+        )}
         <div className="form-grid financial-inputs">
           <Field label="Produto / serviço">
             <input
@@ -175,7 +211,8 @@ export default function Financial({
                   <input
                     type="range"
                     min="0"
-                    max={index === 1 ? 100 : 100}
+                    max={index === 1 ? 100 : 1000}
+                    step="any"
                     value={index === 1 ? input.discount : input.costIncrease}
                     onChange={(e) =>
                       update(
@@ -191,6 +228,7 @@ export default function Financial({
                     type="number"
                     min="0"
                     max={index === 1 ? 100 : 1000}
+                    step="any"
                     value={index === 1 ? input.discount : input.costIncrease}
                     onChange={(e) =>
                       update(
@@ -237,12 +275,12 @@ export default function Financial({
               <summary>Cálculos explícitos</summary>
               {index === 1 && (
                 <p>
-                  Preço = {input.price} × (1 − {input.discount}/100) = {s.price}
+                  Preço = {scenarios[0].price} × (1 − {input.discount}/100) = {s.price}
                 </p>
               )}
               {index === 2 && (
                 <p>
-                  Custos = {input.cost} × (1 + {input.costIncrease}/100) ={" "}
+                  Custos = {scenarios[0].cost} × (1 + {input.costIncrease}/100) ={" "}
                   {s.cost}
                 </p>
               )}
@@ -261,8 +299,7 @@ export default function Financial({
       </div>
       {!scenarios.length && (
         <Notice>
-          Revise os valores: use números não negativos, quantidade inteira e
-          percentuais dentro dos limites.
+          {validation || "Preencha os campos com valores não negativos, quantidade inteira e percentuais dentro dos limites."}
         </Notice>
       )}
       <Card>
@@ -309,7 +346,7 @@ export default function Financial({
         </p>
         <button
           className="primary"
-          disabled={busy || !input.product || !scenarios.length}
+          disabled={busy || !!history || !input.product.trim() || !scenarios.length}
           onClick={async () => {
             setBusy(true);
             try {
