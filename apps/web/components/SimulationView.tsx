@@ -60,7 +60,7 @@ export default function SimulationView({
           if (s.status === "executing" || s.status === "ready") timer = setTimeout(load, 1500);
         }
       } catch (e) {
-        if (active) { setError((e as Error).message); timer = setTimeout(load, 5000); }
+        if (active) setError((e as Error).message);
       }
     }
     load();
@@ -82,7 +82,7 @@ export default function SimulationView({
     return () => {
       active = false;
     };
-  }, [id, scenario, start, sim?.processed, viewer]);
+  }, [id, scenario, start, sim?.processed, viewer, revision]);
   const activeDecisions = batchKey === `${id}/${scenario}/${start}` ? batch.decisions : [];
   const filtered = activeDecisions.filter(
     (d) =>
@@ -97,7 +97,7 @@ export default function SimulationView({
       setStart((s) => (s + 250 < (sim?.processed ?? 0) ? s + 250 : 0));
     }
   }, [page, filtered.length, sim?.processed]);
-  if (!sim) return <Card>{error || "Carregando simulação…"}</Card>;
+  if (!sim) return <Card>{error || "Carregando simulação…"} {error && <button onClick={()=>reload(v=>v+1)}>Tentar novamente</button>}</Card>;
   const totals = sim.aggregates[scenario],
     total = totals.buy + totals.reject + totals.undecided,
     excluded = sim.insufficient?.[scenario] ?? 0,
@@ -151,7 +151,7 @@ export default function SimulationView({
       <Notice>{caveat}</Notice>
       {error && (
         <div role="alert" className="error">
-          {error}
+          {error} <button onClick={()=>{setError("");reload(v=>v+1);}}>Tentar novamente</button>
         </div>
       )}
       {sim.status !== "completed" && (
@@ -260,7 +260,7 @@ export default function SimulationView({
               {(["buy", "undecided", "reject"] as const).map((d) => (
                 <div key={d} className={`sample-outcome ${d}`}>
                   <span>{d==="undecided" ? "Sem decisão" : decisionNames[d]}</span><strong>{sampleTotals[d]} <small>/ {visible.length}</small></strong>
-                  <span>{visible.length ? (100 * sampleTotals[d] / visible.length).toFixed(1) : "0"}% da amostra</span>
+                  <span>{eligible && visible.length ? pct(sampleTotals[d],visible.length)+" da amostra" : "—"}</span>
                 </div>
               ))}
             </div>

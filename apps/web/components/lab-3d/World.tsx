@@ -264,7 +264,7 @@ function Scene({ events, ids, seed, focus }: Props) {
                   ? "ACEITAÇÃO"
                   : d === "reject"
                     ? "REJEIÇÃO"
-                    : "INDECISÃO"
+                    : "SEM DECISÃO"
               }
             />
           </group>
