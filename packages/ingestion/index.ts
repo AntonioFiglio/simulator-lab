@@ -4,7 +4,8 @@ import ExcelJS from "exceljs";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import { createHmac, randomUUID } from "node:crypto";
 import type { Dataset, Purchase } from "../contracts";
-export type RawRow = Record<string, string>;
+import { ambiguityMessage, interpretRow, type RawRow } from "./values";
+export { numberValue, type RawRow } from "./values";
 export async function parseFile(
   bytes: Buffer,
   name: string,
@@ -110,7 +111,7 @@ export async function parseFile(
         row[headers[i]] =
           c.value instanceof Date
             ? c.value.toISOString().slice(0, 10)
-            : String(c.value ?? "");
+            : typeof c.value === "number" ? c.value : String(c.value ?? "");
       });
       rows.push(row);
     });
@@ -149,35 +150,10 @@ export async function parseFile(
   } else throw Error("Envie CSV, XLSX ou XML.");
   if (!rows.length || rows.length > 50000)
     throw Error("O arquivo deve conter de 1 a 50.000 linhas.");
-  if (Object.keys(rows[0]).length > 100) throw Error("Máximo de 100 colunas.");
-  if (rows.some((r) => Object.values(r).some((v) => v.length > 2000)))
+  if (rows.some((r) => Object.keys(r).length > 100)) throw Error("Máximo de 100 colunas.");
+  if (rows.some((r) => Object.values(r).some((v) => typeof v === "string" && v.length > 2000)))
     throw Error("Célula muito longa (máximo 2.000 caracteres).");
   return rows;
-}
-export function numberValue(raw: string, locale: string) {
-  let s = raw.trim().replace(/R\$|\s|\$/g, "");
-  if (locale === "pt-BR") s = s.replace(/\./g, "").replace(",", ".");
-  else s = s.replace(/,/g, "");
-  if (!/^-?\d+(\.\d+)?$/.test(s)) return NaN;
-  return Number(s);
-}
-function dateValue(raw: string, locale: string) {
-  let s = raw.trim();
-  const m = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
-  if (m)
-    s =
-      locale === "pt-BR"
-        ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`
-        : `${m[3]}-${m[1].padStart(2, "0")}-${m[2].padStart(2, "0")}`;
-  s = s.slice(0, 10);
-  const d = new Date(s + "T00:00:00Z");
-  if (
-    !/^\d{4}-\d{2}-\d{2}$/.test(s) ||
-    !Number.isFinite(+d) ||
-    d.toISOString().slice(0, 10) !== s
-  )
-    throw Error("data inválida");
-  return s;
 }
 export function normalize(
   rows: RawRow[],
@@ -185,6 +161,7 @@ export function normalize(
   locale: string,
   salt: string,
   name: string,
+  confirmAmbiguous = false,
 ): Dataset {
   for (const key of [
     "order_id",
@@ -207,6 +184,7 @@ export function normalize(
     profiles: [],
     mapping,
     synthetic: false,
+    importFormatVersion: 2,
     quality: {
       total: rows.length,
       accepted: 0,
@@ -223,56 +201,39 @@ export function normalize(
       .digest("hex")
       .slice(0, 20);
   rows.forEach((row, index) => {
-    const val = (key: string) => (row[mapping[key]] ?? "").trim();
-    try {
-      const quantity = numberValue(val("quantity"), locale),
-        unitPrice = numberValue(val("unit_price"), locale);
-      if (
-        !val("order_id") ||
-        !val("product") ||
-        !Number.isFinite(quantity) ||
-        quantity <= 0 ||
-        !Number.isFinite(unitPrice) ||
-        unitPrice < 0
-      )
-        throw Error("pedido, produto, quantidade ou preço ausente/inválido");
-      const purchasedAt = dateValue(val("purchased_at"), locale);
-      const customerId = val("customer_id")
-        ? "C-" + hash(val("customer_id"))
-        : undefined;
-      const orderId = "O-" + hash(val("order_id"));
-      const purchase: Purchase = {
-        id: randomUUID(),
-        customerId,
-        orderId,
-        purchasedAt,
-        product: val("product"),
-        category: val("category") || undefined,
-        quantity,
-        unitPrice,
-      };
-      const key = JSON.stringify([
-        customerId,
-        orderId,
-        purchasedAt,
-        purchase.product,
-        quantity,
-        unitPrice,
-      ]);
-      if (seen.has(key)) {
-        dataset.quality.duplicates++;
-        return;
-      }
-      seen.add(key);
-      if (!customerId) dataset.quality.unidentified++;
-      dataset.purchases.push(purchase);
-    } catch (e) {
+    const parsed = interpretRow(row, mapping, locale);
+    if (parsed.issue || !parsed.purchasedAt) {
       dataset.quality.rejected++;
       if (dataset.quality.issues.length < 20)
-        dataset.quality.issues.push(
-          `Linha ${index + 2}: ${(e as Error).message}`,
-        );
+        dataset.quality.issues.push(`Linha ${index + 2}: ${parsed.issue}`);
+      return;
     }
+    // Check every record, including the ones outside the preview.
+    if (parsed.ambiguity && !confirmAmbiguous)
+      throw Error(
+        `${ambiguityMessage} na linha ${index + 2}. Há duas leituras possíveis para ${parsed.ambiguity}. Revise o formato regional antes de continuar.`,
+      );
+    const customerId = parsed.customerId ? "C-" + hash(parsed.customerId) : undefined;
+    const orderId = "O-" + hash(parsed.orderId);
+    const { product, purchasedAt, quantity, unitPrice } = parsed;
+    const purchase: Purchase = {
+      id: randomUUID(),
+      customerId,
+      orderId,
+      purchasedAt,
+      product,
+      category: parsed.category || undefined,
+      quantity,
+      unitPrice,
+    };
+    const key = JSON.stringify([customerId, orderId, purchasedAt, product, quantity, unitPrice]);
+    if (seen.has(key)) {
+      dataset.quality.duplicates++;
+      return;
+    }
+    seen.add(key);
+    if (!customerId) dataset.quality.unidentified++;
+    dataset.purchases.push(purchase);
   });
   dataset.quality.accepted = dataset.purchases.length;
   dataset.referenceDate =

@@ -155,7 +155,7 @@ export default function App() {
           simulation={match ? state.simulations.find((s) => s.id === match[1]) : undefined} />;
   else if (pathname === "/agents") content = <Agents />;
   else if (pathname === "/data/import")
-    content = <DataImport refresh={refresh} navigate={navigate} />;
+    content = <DataImport datasets={state.datasets} refresh={refresh} navigate={navigate} />;
   else if (pathname === "/customers")
     content = (
       <Population

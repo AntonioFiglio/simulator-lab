@@ -186,6 +186,7 @@ async function handle(
           id: z.string().uuid(),
           mapping: z.record(z.string(), z.string()),
           locale: z.enum(["pt-BR", "en-US"]),
+          confirmAmbiguous: z.boolean().optional(),
         })
         .parse(await req.json());
       const upload = await get<{
@@ -202,6 +203,7 @@ async function handle(
           body.locale,
           workspace,
           upload.name,
+          body.confirmAmbiguous,
         ),
       );
       await put(workspace, "dataset", dataset.id, dataset);

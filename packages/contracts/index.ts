@@ -25,6 +25,7 @@ export type CustomerProfile = {
   datasetVersion: string;
 };
 export type Dataset = {
+  importFormatVersion?: number;
   id: string;
   name: string;
   version: string;
