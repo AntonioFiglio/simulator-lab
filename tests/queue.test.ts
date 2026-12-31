@@ -57,6 +57,9 @@ test("resume preserves legacy aggregates without inventing evidence coverage", a
   assert.equal(storage.result().status, "completed");
   assert.equal(storage.result().insufficient, undefined);
   assert.equal(storage.result().segmentInsufficient, undefined);
+  const [decision] = storage.data.get("decisions") as {affinityScore?: number; insufficientReason?: string}[];
+  assert.equal(typeof decision.affinityScore, "number");
+  assert.equal(decision.insufficientReason, undefined);
   const previous = structuredClone(storage.data);
   await runSimulation("scope", "sim", storage);
   assert.deepEqual(storage.data, previous);

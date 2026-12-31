@@ -18,7 +18,10 @@ export function decide(
         (c) => c.toLowerCase() === sim.offer.category!.toLowerCase(),
       );
   const ratio = range && range[1] > 0 ? scenario.price / range[1] : null;
-  const insufficientReason = !sim.offer.category?.trim() ? "Falta a categoria da oferta."
+  // Only new snapshots opt in to the finer classification. Resumed v1 batches
+  // retain their original scores, grouping and evidence format.
+  const legacy = sim.engineVersion === engineVersion && !sim.insufficient;
+  const insufficientReason = legacy ? undefined : !sim.offer.category?.trim() ? "Falta a categoria da oferta."
     : !f.favoriteCategories.length ? "Sem categorias no histórico."
     : ratio === null ? "Sem faixa de preços comparável." : undefined;
   const categoryId = categoryMatch ? profile.evidence?.categories[sim.offer.category!.toLowerCase()] : undefined;
@@ -32,7 +35,7 @@ export function decide(
   if ((f.daysSinceLastPurchase ?? 0) > 90) score -= 0.25;
   score = Math.max(0, Math.min(1, score));
   const decision =
-    insufficientReason
+    insufficientReason || (legacy && (ratio === null || !sim.offer.category || !f.favoriteCategories.length))
       ? "undecided"
       : score >= 0.7
         ? "buy"
@@ -52,14 +55,14 @@ export function decide(
       {
         text: `${f.ordersCount} pedidos; faixa unitária observada ${range ? range.join("–") : "desconhecida"}; recência ${f.daysSinceLastPurchase ?? "desconhecida"} dias.`,
         basis: "observed",
-        sourceIds: profile.evidence?.rangeAndRecency ?? profile.purchaseHistoryIds.slice(0, 10),
+        sourceIds: legacy ? profile.purchaseHistoryIds.slice(0,10) : profile.evidence?.rangeAndRecency ?? profile.purchaseHistoryIds.slice(0, 10),
       },
       {
         text: sim.offer.category
           ? `Categoria ${sim.offer.category}: ${categoryMatch ? "presente" : "não identificada"} no histórico.`
           : "Categoria da oferta desconhecida.",
         basis: "observed",
-        sourceIds: categoryId ? [categoryId] : undefined,
+        sourceIds: legacy ? profile.purchaseHistoryIds.slice(0,10) : categoryId ? [categoryId] : undefined,
       },
       {
         text: "Regra exploratória: base 0,50; categoria +0,20; preço dentro da faixa +0,15 ou acima de 1,5× −0,35; recorrência +0,10; inatividade −0,25. Aceita ≥0,70; rejeita ≤0,35; demais indecisos. Custo não altera a reação do consumidor. Não calibrado.",
