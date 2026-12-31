@@ -1,3 +1,5 @@
+> Para a versão atual, consulte o [registro de lançamento](plans/progresso.md) e a [suíte local](plans/operacao.md). As sessões e configurações citadas abaixo pertencem a verificações anteriores.
+
 # Validação da implementação — 23/10/2026
 
 Base: `7ebd6a8`; branch `codex/interactive-agent-pilot`. Checkout isolado nesta pasta. Nenhum deploy foi realizado. A validação remota criou somente workspaces de teste novos; registros anteriores não foram modificados.
