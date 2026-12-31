@@ -1,0 +1,39 @@
+.accounts {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.accounts-entry {
+  border-top: 1px solid var(--border);
+  margin-top: 24px;
+  padding-top: 24px;
+}
+.accounts form {
+  display: grid;
+  gap: 12px;
+}
+.accounts .field,
+.accounts form p {
+  margin-bottom: 0;
+}
+.accounts-actions,
+.accounts .accounts-member {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: end;
+}
+.accounts .accounts-member {
+  padding-block: 12px;
+  border-bottom: 1px solid var(--border);
+}
+.accounts-member > :first-child {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.accounts-member small {
+  display: block;
+}
+.accounts [role="alert"],
+.accounts > [role="status"] {
+  margin: 12px 0 0;
+}

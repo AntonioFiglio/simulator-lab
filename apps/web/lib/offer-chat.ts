@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { createHash } from "node:crypto";
+import { readUpload } from "./uploads";
 import { get, put } from "./db";
 import {
   emptyChat,
@@ -42,9 +43,7 @@ export async function handleOfferChat(
     if (action === "offer/transcribe") {
       if (usage.count >= 60)
         throw Error("Limite de 60 solicitações de IA por hora atingido.");
-      const form = await req.formData();
-      const file = form.get("audio");
-      if (!(file instanceof File)) throw Error("Áudio ausente.");
+      const file = await readUpload(req, workspace, "audio");
       await put(workspace, "offer_usage", "hour", {
         ...usage,
         count: usage.count + 1,

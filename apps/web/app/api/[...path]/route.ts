@@ -1,6 +1,14 @@
+import { profilePage, profileDetail, replayProfiles } from "@/lib/profile-pages";
+import { handleAccounts, resolveAccess } from "@/lib/accounts";
+import { isQueueEnabled, queueBusy, enqueueSimulation, cancelSimulation } from "../../../../../services/queue";
+import { studies } from "@/lib/studies";
 import { handleOfferChat, offerChatBusy } from "@/lib/offer-chat";
 import { assertEngineVersion } from "../../../../../packages/simulation-core/version";
-import { handleAgents } from "../../../../../services/agents/api";
+import {saveUploadPart, readUpload, uploadBusy} from "@/lib/uploads";
+import { handleValidation } from "@/lib/validation";
+import { capture } from "@/lib/captures";
+import type { TrialRun } from "@packages/agent-runtime";
+import { handleAgentAccess, agentsBusy, trialActive, removeTrialArtifacts, handleAgents } from "../../../../../services/agents/api";
 import { NextRequest, NextResponse, after } from "next/server";
 import {
   randomBytes,
@@ -8,13 +16,15 @@ import {
   createHash,
 } from "node:crypto";
 import { z } from "zod";
-import { get, put, list, remove } from "@/lib/db";
+import { summarizeDataset, exportSimulation } from "@/lib/summaries";
+import { get, put, list, remove, putSummary, summaries, removeRecord } from "@/lib/db";
 import { StorageError } from "@/lib/supabase";
 import { parseFile, normalize, type RawRow } from "@packages/ingestion";
 import { profileDataset, segmentDefinitions } from "@packages/profiling";
 import {
   calculateFinancial,
   financialSchema,
+  discountedPrice, increasedCost, moneyAmount,
   provisionalRule,
 } from "@packages/financial-engine";
 import { understandOffer, offerSchema } from "@packages/offer-understanding";
@@ -52,10 +62,11 @@ async function handle(
       if (Number(req.headers.get("content-length") ?? 0) > 12 * 1024 * 1024)
         throw Error("Limite de upload excedido.");
     }
-    let token = req.cookies.get("simula_session")?.value;
+    if (path[0] === "agents" && req.headers.has("authorization")) return await handleAgentAccess(req,path.slice(1));
+    if (path[0] === "accounts") return await handleAccounts(req,path.slice(1));
     if (action === "session" && req.method === "POST") {
       const body = await req.json();
-      token = randomBytes(32).toString("hex");
+      const token = randomBytes(32).toString("hex");
       const workspace = digest(token);
       await put(workspace, "workspace", "info", {
         name: String(body.name ?? "Meu laboratório").slice(0, 80),
@@ -72,18 +83,9 @@ async function handle(
       });
       return res;
     }
-    if (!token || !/^[a-f0-9]{64}$/.test(token))
-      return NextResponse.json(
-        { error: "Abra um workspace para continuar." },
-        { status: 401 },
-      );
-    const workspace = digest(token);
-    const info = await get<{ name: string }>(workspace, "workspace", "info");
-    if (!info)
-      return NextResponse.json(
-        { error: "Workspace indisponível." },
-        { status: 401 },
-      );
+    const access = await resolveAccess(req, action);
+    if (access instanceof NextResponse) return access;
+    const {workspace, role, info} = access;
     const json = (v: unknown) =>
       NextResponse.json(v, {
         headers: {
@@ -91,49 +93,27 @@ async function handle(
           "X-Content-Type-Options": "nosniff",
         },
       });
+    if (path[0] === "validation" && process.env.SIMULA_STUDIES_DISABLED !== "true")
+      return await handleValidation(req, workspace, path.slice(1));
+    if (path[0] === "studies") return json(await studies(req,workspace,path.slice(1)));
+    if (path[0] === "agents" && path[2] === "capture" && path.length === 4 && req.method === "GET")
+      return await capture(workspace,path[1],path[3]);
     if (path[0] === "agents")
-      return handleAgents(req, workspace, path.slice(1));
+      return await handleAgents(req, workspace, path.slice(1));
     if (action === "offer/chat" || action === "offer/transcribe")
       return json(await handleOfferChat(req, workspace, action));
     if (action === "state") {
-      const uploads = await list<{ createdAt: number }>(workspace, "upload");
-      if (uploads.some((u) => Date.now() - u.createdAt > 3600000))
-        await remove(workspace, "upload");
-      const datasets = (await list<Dataset>(workspace, "dataset")).sort(
+      const datasets = role === "viewer" ? [] : (await summaries(workspace,"dataset",summarizeDataset)).sort(
         (a, b) => a.createdAt.localeCompare(b.createdAt),
       );
       return json({
-        workspace: info,
-        datasets: datasets.map(({ purchases, profiles, ...d }) => ({
-          ...d,
-          profileCount: profiles.length,
-          segments: Object.fromEntries(
-            [...new Set(profiles.map((p) => p.segmentId ?? ""))].map((s) => [
-              s,
-              profiles.filter((p) => p.segmentId === s).length,
-            ]),
-          ),
-          categories: [
-            ...new Set(purchases.map((p) => p.category).filter(Boolean)),
-          ],
-          anonymousCategories: Object.fromEntries(
-            [
-              ...new Set(
-                purchases
-                  .filter((p) => !p.customerId)
-                  .map((p) => p.category ?? "Desconhecida"),
-              ),
-            ].map((c) => [
-              c,
-              purchases.filter(
-                (p) => !p.customerId && (p.category ?? "Desconhecida") === c,
-              ).length,
-            ]),
-          ),
-        })),
-        offers: await list<OfferSpec>(workspace, "offer"),
+        workspace: { ...info, role, scope: access.scope },
+        queueEnabled: isQueueEnabled(),
+        studiesEnabled: process.env.SIMULA_STUDIES_DISABLED !== "true",
+        datasets,
+        offers: role === "viewer" ? [] : await list<OfferSpec>(workspace, "offer"),
         simulations: await list<Simulation>(workspace, "simulation"),
-        financials: await list<FinancialAnalysis>(workspace, "financial"),
+        financials: role === "viewer" ? [] : await list<FinancialAnalysis>(workspace, "financial"),
         segmentDefinitions,
         aiConfigured: !!process.env.OPENAI_API_KEY,
       });
@@ -156,16 +136,14 @@ async function handle(
       await put(workspace, "financial", result.id, result);
       return json(result);
     }
+    if(action==="uploads/part" && req.method==="POST") return json(await saveUploadPart(req,workspace));
     if (action === "import/preview" && req.method === "POST") {
-      const form = await req.formData();
-      const file = form.get("file");
-      if (!(file instanceof File)) throw Error("Selecione um arquivo.");
+      const file = await readUpload(req,workspace,"file");
       const rows = await parseFile(
         Buffer.from(await file.arrayBuffer()),
         file.name,
       );
       const id = randomUUID();
-      await remove(workspace, "upload");
       await put(workspace, "upload", id, {
         rows,
         name: file.name,
@@ -185,6 +163,7 @@ async function handle(
           id: z.string().uuid(),
           mapping: z.record(z.string(), z.string()),
           locale: z.enum(["pt-BR", "en-US"]),
+          confirmAmbiguous: z.boolean().optional(),
         })
         .parse(await req.json());
       const upload = await get<{
@@ -201,61 +180,38 @@ async function handle(
           body.locale,
           workspace,
           upload.name,
+          body.confirmAmbiguous,
         ),
       );
-      await put(workspace, "dataset", dataset.id, dataset);
-      await remove(workspace, "upload");
+      await putSummary(workspace,"dataset",dataset.id,dataset,summarizeDataset(dataset));
+      await removeRecord(workspace, "upload",body.id);
       return json({ id: dataset.id });
     }
     if (action === "preset" && req.method === "POST") {
-      const existing = await list<Dataset>(workspace, "dataset");
+      const existing = await summaries(workspace, "dataset",summarizeDataset);
       if (existing.length || info.name.trim() !== "Meu laboratório")
         return json({ created: false });
       const dataset = demoDataset(workspace);
       // A fixed ID keeps repeated initialization requests from creating extra bases.
       dataset.id = "preset-demo-v1";
-      await put(workspace, "dataset", dataset.id, dataset);
+      await putSummary(workspace,"dataset",dataset.id,dataset,summarizeDataset(dataset));
       return json({ created: true, id: dataset.id });
     }
     if (action === "demo" && req.method === "POST") {
       const dataset = demoDataset(workspace);
-      await put(workspace, "dataset", dataset.id, dataset);
+      await putSummary(workspace,"dataset",dataset.id,dataset,summarizeDataset(dataset));
       return json({ id: dataset.id });
     }
     if (action === "customers") {
-      const id = req.nextUrl.searchParams.get("dataset") ?? "";
-      const d = await get<Dataset>(workspace, "dataset", id);
-      if (!d) throw Error("Base não encontrada.");
-      const q = (req.nextUrl.searchParams.get("q") ?? "").toLowerCase(),
-        segment = req.nextUrl.searchParams.get("segment");
-      const profiles = d.profiles.filter(
-        (p) =>
-          (!segment || p.segmentId === segment) &&
-          p.id.toLowerCase().includes(q),
-      );
-      const offset = Math.max(
-        0,
-        Number(req.nextUrl.searchParams.get("offset") ?? 0) || 0,
-      );
-      return json({
-        profiles: profiles.slice(offset, offset + 50),
-        total: profiles.length,
-      });
+      const params = req.nextUrl.searchParams;
+      return json(await profilePage(
+        workspace, params.get("dataset") ?? "", params.get("q") ?? "",
+        params.get("segment"), Number(params.get("offset")),
+      ));
     }
     if (action === "customer") {
-      const d = await get<Dataset>(
-        workspace,
-        "dataset",
-        req.nextUrl.searchParams.get("dataset") ?? "",
-      );
-      const p = d?.profiles.find(
-        (p) => p.id === req.nextUrl.searchParams.get("id"),
-      );
-      if (!d || !p) throw Error("Perfil não encontrado.");
-      return json({
-        profile: p,
-        history: d.purchases.filter((h) => h.customerId === p.id),
-      });
+      const params = req.nextUrl.searchParams;
+      return json(await profileDetail(workspace, params.get("dataset") ?? "", params.get("id") ?? ""));
     }
     if (action === "offer/interpret" && req.method === "POST") {
       return json(await understandOffer(await req.json()));
@@ -283,11 +239,11 @@ async function handle(
       return json(offer);
     }
     if (action === "simulation" && req.method === "POST") {
-      if (workspaceBusy(workspace))
+      if (workspaceBusy(workspace) || await queueBusy(workspace))
         throw Error("Aguarde a simulação atual terminar.");
       const body = z
         .object({
-          datasetId: z.string().uuid(),
+          datasetId: z.union([z.string().uuid(), z.literal("preset-demo-v1")]),
           offerId: z.string().uuid(),
           segments: z.array(z.string()),
           seed: z.number().int().min(0).max(2147483647),
@@ -319,6 +275,8 @@ async function handle(
         segments: body.segments,
         status: "ready",
         processed: 0,
+        insufficient: {},
+        segmentInsufficient: {},
         total,
         createdAt: new Date().toISOString(),
         financialParameters: { discount: body.discount, costIncrease: body.costIncrease },
@@ -326,24 +284,23 @@ async function handle(
           {
             id: "current",
             name: "Atual",
-            price: offer.price,
-            unitCost: offer.unitCost,
+            price: moneyAmount(offer.price),
+            unitCost: offer.unitCost === undefined ? undefined : moneyAmount(offer.unitCost),
           },
           {
             id: "discount",
             name: "Desconto comercial",
-            price:
-              Math.round(offer.price * (1 - body.discount / 100) * 100) / 100,
-            unitCost: offer.unitCost,
+            price: discountedPrice(offer.price, body.discount),
+            unitCost: offer.unitCost === undefined ? undefined : moneyAmount(offer.unitCost),
           },
           {
             id: "cost_increase",
             name: "Aumento de custos",
-            price: offer.price,
+            price: moneyAmount(offer.price),
             unitCost:
               offer.unitCost === undefined
                 ? undefined
-                : offer.unitCost * (1 + body.costIncrease / 100),
+                : increasedCost(offer.unitCost, body.costIncrease),
           },
         ],
         aggregates: Object.fromEntries(
@@ -353,8 +310,11 @@ async function handle(
           ]),
         ),
       };
-      await put(workspace, "simulation", id, sim);
-      after(() => runSimulation(workspace, id));
+      if (isQueueEnabled()) await enqueueSimulation(workspace, id, sim);
+      else {
+        await put(workspace, "simulation", id, sim);
+        after(() => runSimulation(workspace, id));
+      }
       return json(sim);
     }
     if (path[0] === "simulation" && path[1]) {
@@ -365,9 +325,14 @@ async function handle(
           { error: "Simulação não encontrada." },
           { status: 404 },
         );
+      if (req.method === "POST" && path[2] === "cancel") {
+        if (!await cancelSimulation(workspace, id)) throw Error("Esta execução não está ativa.");
+        return json({ok:true});
+      }
       if (req.method === "POST" && path[2] === "resume") {
         if (sim.status !== "completed") assertEngineVersion(sim.engineVersion);
-        after(() => runSimulation(workspace, id));
+        if (isQueueEnabled()) await enqueueSimulation(workspace, id);
+        else after(() => runSimulation(workspace, id));
         return json({ ok: true });
       }
       if (path[2] === "replay") {
@@ -382,33 +347,13 @@ async function handle(
             ) / 250,
           ) * 250;
         const batch = await readBatch(workspace, id, scenario, start);
-        const dataset = await get<Dataset>(workspace, "dataset", sim.datasetId);
-        return json({
-          ...batch,
-          profiles:
-            dataset?.profiles.filter((p) =>
-              batch.decisions.some((d) => d.customerId === p.id),
-            ) ?? [],
-        });
+        const profiles = await replayProfiles(
+          workspace, sim.datasetId, batch.decisions.map(d => d.customerId),
+        );
+        return json({ ...batch, profiles });
       }
       if (path[2] === "export") {
-        const decisions: CustomerDecision[] = [];
-        for (const scenario of sim.scenarios)
-          for (let start = 0; start < sim.processed; start += 250)
-            decisions.push(
-              ...(await readBatch(workspace, id, scenario.id, start)).decisions,
-            );
-        return new NextResponse(
-          JSON.stringify(
-            {
-              simulation: sim,
-              decisions,
-              caveat: "Resultados sintéticos, sem previsão de conversão real.",
-            },
-            null,
-            2,
-          ),
-          {
+        return new NextResponse(exportSimulation(sim, key => get<CustomerDecision[]>(workspace,"decisions",key)), {
             headers: {
               "Content-Type": "application/json",
               "Content-Disposition": `attachment; filename="simula-${id}.json"`,
@@ -417,17 +362,20 @@ async function handle(
           },
         );
       }
-      if (sim.status === "ready" || sim.status === "executing") {
+      if (role !== "viewer" && !isQueueEnabled() && (sim.status === "ready" || sim.status === "executing")) {
         assertEngineVersion(sim.engineVersion);
         after(() => runSimulation(workspace, id));
       }
       return json(sim);
     }
     if (action === "privacy/delete" && req.method === "POST") {
-      if (workspaceBusy(workspace) || offerChatBusy(workspace))
+      if (workspaceBusy(workspace) || uploadBusy(workspace) || agentsBusy(workspace) || offerChatBusy(workspace) || await queueBusy(workspace))
         throw Error(
           "Aguarde o processamento terminar antes de excluir o workspace.",
         );
+      const trials=await list<TrialRun>(workspace, "agent_trial");
+      if (trials.some(trialActive)) throw Error("Finalize ou cancele as jornadas em Agentes piloto e aguarde o encerramento das tentativas.");
+      await removeTrialArtifacts(trials);
       await remove(workspace);
       const res = json({ ok: true });
       res.cookies.delete("simula_session");

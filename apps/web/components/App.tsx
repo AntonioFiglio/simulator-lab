@@ -2,7 +2,7 @@
 import { useState, useEffect, useCallback } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import {
-  LayoutDashboard,
+  Scale, LayoutDashboard,
   Calculator,
   Upload,
   Users,
@@ -15,6 +15,9 @@ import {
   X,
   Activity,
 } from "lucide-react";
+import Accounts from "./Accounts";
+import { watchSessionChanges } from "../lib/workspace-client";
+import Studies from "./Studies";
 import Agents from "./Agents";
 import Financial from "./Financial";
 import DataImport from "./DataImport";
@@ -29,7 +32,8 @@ import type {
   Simulation,
 } from "@packages/contracts";
 type State = {
-  workspace: { name: string };
+  workspace: { name: string; role?:string; scope?:string };
+  studiesEnabled?:boolean; queueEnabled?:boolean;
   datasets: any[];
   offers: OfferSpec[];
   simulations: Simulation[];
@@ -39,6 +43,7 @@ type State = {
 };
 const nav = [
   { path: "/", label: "Visão geral", icon: LayoutDashboard },
+  { path: "/studies", label: "Estudos", icon: Scale },
   { path: "/financials", label: "Financeiro", icon: Calculator },
   { path: "/data/import", label: "Importar dados", icon: Upload },
   { path: "/customers", label: "População", icon: Users },
@@ -60,7 +65,7 @@ export default function App() {
     try {
       let nextState: State = await api("state");
       setState(nextState);
-      if (nextState.workspace.name.trim() === "Meu laboratório" && !nextState.datasets.length) {
+      if (nextState.workspace.role !== "viewer" && nextState.workspace.name.trim() === "Meu laboratório" && !nextState.datasets.length) {
         await api("preset", {});
         nextState = await api("state");
         setState(nextState);
@@ -73,7 +78,9 @@ export default function App() {
     }
   }, []);
   useEffect(() => {
+    const stop = watchSessionChanges();
     refresh();
+    return stop;
   }, [refresh]);
   const navigate = (p: string) => {
     router.push(p);
@@ -100,8 +107,7 @@ export default function App() {
             começam com boas perguntas.
           </h1>
           <p>
-            Compare cenários financeiros. Investigue hipóteses de consumo em um
-            laboratório vivo.
+            Compare produtos, serviços e projetos com perfis sintéticos. Veja os motivos de cada resultado.
           </p>
           <Field label="Nome do workspace">
             <input value={name} onChange={(e) => setName(e.target.value)} />
@@ -128,8 +134,9 @@ export default function App() {
           )}
           <p className="hint">
             Workspace privado deste navegador. Não limpe os cookies se quiser
-            manter o acesso. Cada nova sessão cria um espaço isolado.
+            manter o acesso anônimo. Cada nova sessão cria um espaço isolado.
           </p>
+          <Accounts />
         </div>
         <div className="welcome-art">
           <div className="iso-block b1" />
@@ -146,16 +153,25 @@ export default function App() {
   const match = pathname.match(
     /^\/simulations\/([^/]+)\/(lab|results|financials)$/,
   );
-  const currentNav = nav.find((n) => n.path === pathname);
+  const viewer = state.workspace.role === "viewer";
+  const showStudies = state.studiesEnabled !== false;
+  const studyPath = pathname.match(/^\/studies(?:\/([^/]+))?$/);
+  const agentPath=pathname.match(/^\/agents(?:\/([a-f0-9-]{36}))?$/);
+  const currentNav = nav.find((n) => n.path === (agentPath ? "/agents" : studyPath ? "/studies" : pathname));
   let content;
-  if (pathname === "/financials" || match?.[2] === "financials")
+  if (studyPath)
+    content = <Studies key={pathname} id={studyPath[1]} viewer={viewer || !showStudies} datasets={state.datasets} offers={state.offers} navigate={navigate}/>;
+  else if (viewer && pathname !== "/settings/privacy" && match?.[2] !== "results")
+    content = <><h1>Relatórios compartilhados</h1>{showStudies && <button className="primary" onClick={()=>navigate("/studies")}>Ver estudos</button>}
+     {state.simulations.map(s=><Card key={s.id}><button onClick={()=>navigate("/simulations/"+s.id+"/results")}>{s.offer.title}</button></Card>)}</>;
+  else if (pathname === "/financials" || match?.[2] === "financials")
     content = match && !state.simulations.some((s) => s.id === match[1])
       ? <Notice>Simulação não encontrada neste workspace.</Notice>
       : <Financial key={match?.[1] ?? "standalone"} saved={state.financials} onSave={refresh}
           simulation={match ? state.simulations.find((s) => s.id === match[1]) : undefined} />;
-  else if (pathname === "/agents") content = <Agents />;
+  else if (agentPath) content = <Agents key={pathname} studyId={agentPath[1]} studiesEnabled={showStudies} />;
   else if (pathname === "/data/import")
-    content = <DataImport refresh={refresh} navigate={navigate} />;
+    content = <DataImport datasets={state.datasets} refresh={refresh} navigate={navigate} />;
   else if (pathname === "/customers")
     content = (
       <Population
@@ -187,6 +203,7 @@ export default function App() {
       <SimulationView
         key={match[1]}
         id={match[1]}
+        viewer={viewer} queued={state.queueEnabled}
         view={match[2]}
         navigate={navigate}
       />
@@ -201,12 +218,13 @@ export default function App() {
             <p>Minimização, isolamento e transparência.</p>
           </div>
         </div>
+        <Accounts workspace={state.workspace.name} owner={state.workspace.role === "owner"} />
         <Card>
-          <h2>Como este MVP trata os dados</h2>
+          <h2>Como o laboratório trata os dados</h2>
           <dl>
             <div>
               <dt>Acesso</dt>
-              <dd>Proprietário da sessão privada deste navegador</dd>
+              <dd>{state.workspace.role === "owner" ? "Sessão privada deste navegador, válida por 30 dias" : viewer ? "Leitor" : state.workspace.role === "analyst" ? "Analista" : "Administrador"}</dd>
             </div>
             <div>
               <dt>Identificadores</dt>
@@ -215,34 +233,30 @@ export default function App() {
             <div>
               <dt>Armazenamento</dt>
               <dd>
-                Supabase (PostgreSQL); dados isolados por workspace
+                Supabase (PostgreSQL), com acesso controlado pelo servidor. Os registros atuais são JSON sem criptografia adicional pela aplicação.
               </dd>
             </div>
             <div>
               <dt>Dados enviados à IA</dt>
               <dd>
-                Somente a descrição e os campos da oferta, quando habilitada
+                Com IA habilitada, a conversa e a ficha da oferta vão ao provedor. Ao usar voz, o áudio é enviado para transcrição. No piloto, o executor recebe a tarefa, preferências estruturadas e o estado observado na agenda fictícia.
               </dd>
             </div>
             <div>
               <dt>Retenção</dt>
               <dd>
-                Até exclusão pelo proprietário; prévias de upload expiram em 1
-                hora
+                Estudos e dados ficam até a exclusão do espaço. O acesso a capturas do piloto expira em sete dias por padrão, conforme a configuração do operador. Prévias podem conter dados originais e expiram em uma hora. Backups, conta de login e dados processados por provedores seguem políticas próprias.
               </dd>
             </div>
           </dl>
           <Notice>
-            Não inclua dados pessoais na descrição da oferta. Este MVP usa uma
-            sessão proprietária por workspace; colaboração e recuperação de
-            acesso não estão habilitadas.
+            Importe apenas dados autorizados e necessários. Evite informações pessoais em textos, áudios, nomes de arquivo e relatórios.
           </Notice>
         </Card>
-        <Card>
+        {["admin","owner"].includes(state.workspace.role??"owner") && <Card>
           <h2>Excluir este workspace</h2>
           <p>
-            Remove dados importados, ofertas, decisões, eventos e análises
-            financeiras deste espaço. A ação é definitiva.
+            Remove estudos, resultados, capturas locais e dados importados deste espaço para todos os membros. A ação é definitiva.
           </p>
           <Field label="Digite EXCLUIR para confirmar">
             <input
@@ -268,7 +282,7 @@ export default function App() {
           >
             Excluir todos os dados do workspace
           </button>
-        </Card>
+        </Card>}
       </>
     );
   else if (pathname !== "/")
@@ -285,19 +299,18 @@ export default function App() {
           <div>
             <div className="eyebrow">SEU ESPAÇO DE EXPERIMENTAÇÃO</div>
             <h1>
-              Antes da próxima decisão,
-              <br />
-              explore as possibilidades.
+              O que você quer decidir?
             </h1>
-            <p>Dados que contextualizam. Cenários que esclarecem.</p>
+            <p>Compare propostas por perfil, investigue uma jornada ou calcule o impacto mensal.</p>
           </div>
+          <div className="actions">
+          {showStudies && <button className="primary" onClick={()=>navigate("/studies")}><Scale size={17}/>Comparar propostas</button>}
           <button
-            className="primary"
             onClick={() => navigate("/simulations/new")}
           >
             <Plus size={17} />
             Nova simulação
-          </button>
+          </button></div>
         </div>
         <div className="hero-grid">
           <Card className="finance-hero">
@@ -511,17 +524,17 @@ export default function App() {
           </span>
           <div>
             <strong>{state.workspace.name}</strong>
-            <small>Workspace privado</small>
+            <small>{state.workspace.role === "owner" ? "Workspace privado" : "Workspace vinculado"}</small>
           </div>
         </div>
         <span className="nav-label">VISÃO DO NEGÓCIO</span>
         <nav>
-          {nav.map((n, i) => (
+          {nav.filter(n => (showStudies || n.path!=="/studies") && (!viewer || ["/","/studies"].includes(n.path))).map(n => (
             <div key={n.path}>
-              {i === 2 && <span className="nav-label">CONSUMER LAB</span>}
+              {n.path==="/data/import" && <span className="nav-label">CONSUMER LAB</span>}
               <button
                 className={
-                  pathname === n.path ||
+                  currentNav === n ||
                   (n.path === "/financials" && match?.[2] === "financials") ||
                   (n.path === "/simulations/new" &&
                     match &&
@@ -533,7 +546,7 @@ export default function App() {
               >
                 <n.icon size={19} />
                 {n.label}
-                {i === 1 && <span className="nav-pill">15</span>}
+                {n.path==="/financials" && <span className="nav-pill">15</span>}
               </button>
             </div>
           ))}

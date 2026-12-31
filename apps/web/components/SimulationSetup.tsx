@@ -61,9 +61,9 @@ export default function Setup({
             const a = simulation.aggregates.current;
             const evaluated = a.buy + a.reject + a.undecided;
             return <article key={simulation.id}>
-              <div><h3>{simulation.offer.title}</h3><span className="muted">{count(evaluated)} / {count(simulation.total)} perfis avaliados</span></div>
+              <div><h3>{simulation.offer.title}</h3><span className="muted">{count(evaluated)} / {count(simulation.total)} perfis processados</span></div>
               <Badge tone={simulation.status === "completed" ? "green" : "amber"}>{simulation.status === "completed" ? "Concluída" : simulation.status === "partial_failure" ? "Falha parcial" : "Em processamento"}</Badge>
-              <div className="history-decisions"><span>{count(a.buy)} aceitam</span><span>{count(a.reject)} rejeitam</span><span>{count(a.undecided)} indecisos</span></div>
+              <div className="history-decisions"><span>{count(a.buy)} aceitam</span><span>{count(a.reject)} rejeitam</span><span>{count(a.undecided - (simulation.insufficient?.current ?? 0))} {simulation.insufficient ? "indecisos" : "sem decisão"}</span>{simulation.insufficient && <span>{count(simulation.insufficient.current ?? 0)} sem dados suficientes</span>}</div>
               <div className="actions"><button className="primary" onClick={() => navigate(`/simulations/${simulation.id}/lab`)}>Explorar laboratório →</button><button onClick={() => navigate(`/simulations/${simulation.id}/results`)}>Ver evidências</button></div>
             </article>;
           })}
@@ -106,6 +106,7 @@ export default function Setup({
                 ))}
               </select>
             </Field>
+            {(!offer?.category?.trim() || !d?.categories?.length) && <Notice>Faltam categorias na oferta ou na base. Não será possível avaliar a aceitação.</Notice>}
             <h3>Segmentos</h3>
             <p className="hint">
               Nenhum filtro selecionado inclui todos os perfis identificáveis.

@@ -39,6 +39,9 @@ async function lifecycle(run: TrialRun) {
     async put(w: string, k: string, id: string, value: unknown) {
       records.set(`${w}:${k}:${id}`, structuredClone(value));
     },
+    async insertBatch(w: string, k: string, items: { id: string }[]) {
+      for (const item of items) records.set(`${w}:${k}:${item.id}`, structuredClone(item));
+    },
     async list<T>(w: string, k: string) {
       return [...records]
         .filter(([key]) => key.startsWith(`${w}:${k}:`))

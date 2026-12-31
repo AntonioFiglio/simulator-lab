@@ -175,7 +175,7 @@ export default function Population({
         <Metric
           label="Perfis identificáveis"
           value={count(dataset.profileCount)}
-          detail={`${Object.keys(dataset.segments).length} segmentos observados`}
+          detail={`${Object.keys(dataset.segments).length} segmentos · ${count(dataset.distinctFeatures ?? 0)} combinações de atributos`}
         />
         <Metric
           label="Compras válidas"
