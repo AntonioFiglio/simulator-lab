@@ -3,7 +3,9 @@ import { isQueueEnabled, queueBusy, enqueueSimulation, cancelSimulation } from "
 import { studies } from "@/lib/studies";
 import { handleOfferChat, offerChatBusy } from "@/lib/offer-chat";
 import { assertEngineVersion } from "../../../../../packages/simulation-core/version";
-import { handleAgents } from "../../../../../services/agents/api";
+import { capture } from "@/lib/captures";
+import type { TrialRun } from "@packages/agent-runtime";
+import { handleAgentAccess, agentsBusy, trialActive, removeTrialArtifacts, handleAgents } from "../../../../../services/agents/api";
 import { NextRequest, NextResponse, after } from "next/server";
 import {
   randomBytes,
@@ -57,6 +59,7 @@ async function handle(
       if (Number(req.headers.get("content-length") ?? 0) > 12 * 1024 * 1024)
         throw Error("Limite de upload excedido.");
     }
+    if (path[0] === "agents" && req.headers.has("authorization")) return await handleAgentAccess(req,path.slice(1));
     if (path[0] === "accounts") return await handleAccounts(req,path.slice(1));
     if (action === "session" && req.method === "POST") {
       const body = await req.json();
@@ -88,8 +91,10 @@ async function handle(
         },
       });
     if (path[0] === "studies") return json(await studies(req,workspace,path.slice(1)));
+    if (path[0] === "agents" && path[2] === "capture" && path.length === 4 && req.method === "GET")
+      return await capture(workspace,path[1],path[3]);
     if (path[0] === "agents")
-      return handleAgents(req, workspace, path.slice(1));
+      return await handleAgents(req, workspace, path.slice(1));
     if (action === "offer/chat" || action === "offer/transcribe")
       return json(await handleOfferChat(req, workspace, action));
     if (action === "state") {
@@ -388,10 +393,13 @@ async function handle(
       return json(sim);
     }
     if (action === "privacy/delete" && req.method === "POST") {
-      if (workspaceBusy(workspace) || offerChatBusy(workspace) || await queueBusy(workspace))
+      if (workspaceBusy(workspace) || agentsBusy(workspace) || offerChatBusy(workspace) || await queueBusy(workspace))
         throw Error(
           "Aguarde o processamento terminar antes de excluir o workspace.",
         );
+      const trials=await list<TrialRun>(workspace, "agent_trial");
+      if (trials.some(trialActive)) throw Error("Finalize ou cancele as jornadas em Agentes piloto e aguarde o encerramento das tentativas.");
+      await removeTrialArtifacts(trials);
       await remove(workspace);
       const res = json({ ok: true });
       res.cookies.delete("simula_session");

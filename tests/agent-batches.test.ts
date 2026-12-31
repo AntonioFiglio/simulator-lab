@@ -1,0 +1,477 @@
+import { createServer } from "node:http";
+import { once } from "node:events";
+import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { runBrowserTrial } from "../services/agents/run";
+import { removeTrialArtifacts } from "../services/agents/api";
+import { type AgentAction, type FixtureState } from "../packages/agent-runtime";
+import { test, type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { NextRequest } from "next/server";
+import { randomUUID, randomBytes } from "node:crypto";
+import {
+  createAgentHandler,
+  createAgentAccess,
+  trialActive,
+} from "../services/agents/api";
+import { evaluateStudy, exampleStudy } from "../packages/studies";
+import type { TrialRun } from "../packages/agent-runtime";
+
+function lab(t: TestContext) {
+  const records = new Map<string, unknown>();
+  const db = {
+    async get<T>(w: string, k: string, id: string) {
+      return structuredClone(records.get([w, k, id].join(":"))) as
+        T | undefined;
+    },
+    async put(w: string, k: string, id: string, value: unknown) {
+      records.set([w, k, id].join(":"), structuredClone(value));
+    },
+    async list<T>(w: string, k: string) {
+      return [...records]
+        .filter(([key]) => key.startsWith(w + ":" + k + ":"))
+        .map(([, v]) => structuredClone(v) as T);
+    },
+  };
+  const ws = randomBytes(32).toString("hex");
+  const studyId = randomUUID();
+  const handler = createAgentHandler(db);
+  const worker = createAgentAccess(db);
+  const input = structuredClone(exampleStudy);
+  input.profiles[0].context = "NUNCA ENVIAR";
+  input.profiles[0].source = "NUNCA ENVIAR";
+  input.profiles[0].name = "NUNCA ENVIAR";
+  const study = { id: studyId, input, result: evaluateStudy(input) };
+  void db.put(ws, "study", studyId, study);
+  const env = { ...process.env };
+  process.env.SIMULA_AGENT_MODE = "true";
+  delete process.env.SIMULA_PARTNER_MODE;
+  delete process.env.SIMULA_AGENT_STUDY_TOKEN_LIMIT;
+  t.after(() => {
+    process.env = env;
+  });
+  async function request(path = "", body?: unknown, token?: string) {
+    const req = new NextRequest("http://localhost/api/agents/" + path, {
+      method: body === undefined ? "GET" : "POST",
+      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: token ? { Authorization: "Bearer " + token } : {},
+    });
+    const parts = path ? path.split("/") : [];
+    const response = await (token
+      ? worker(req, parts)
+      : handler(req, ws, parts));
+    return { status: response.status, data: await response.json() };
+  }
+  return { ws, db, studyId, study, request };
+}
+test("study plan pairs 12 trials with 12 generic controls and records guidance without leaking free text to the executor", async (t) => {
+  const { studyId, request } = lab(t);
+  const { status, data } = await request("batch", { studyId, controls: true });
+  assert.equal(status, 200);
+  const runs: TrialRun[] = data.runs;
+  assert.equal(runs.length, 24);
+  assert.equal(
+    new Set(
+      runs.map((r) =>
+        [r.profileIndex, r.variant, r.repetition, r.control].join(":"),
+      ),
+    ).size,
+    24,
+  );
+  assert.equal(new Set(runs.map((r) => r.batchId)).size, 1);
+  assert.equal(
+    new Set(runs.filter((r) => r.control).map((r) => r.persona.context)).size,
+    1,
+  );
+  assert.equal(
+    new Set(runs.filter((r) => !r.control).map((r) => r.persona.context)).size,
+    3,
+  );
+  for (const r of runs) {
+    assert.equal(r.guided, r.variant === "A");
+    assert.equal(r.studyId, studyId);
+    assert.equal(r.target, "fixture");
+    assert.equal(r.tokenLimit, 12000);
+    assert.ok(r.instruction);
+    assert.ok(!r.persona.context.includes("NUNCA ENVIAR"));
+  }
+  const info = await request();
+  assert.equal(info.data.studyTokenLimit, 288000);
+  assert.equal(info.data.partnerEnabled, false);
+  assert.equal((await request("batch", { studyId })).status, 409);
+});
+test("batch rejects unknown goals, targets, revisions, study shape and excessive budgets before writing", async (t) => {
+  const { db, ws, study, studyId, request } = lab(t);
+  for (const body of [
+    { task: "pay" },
+    { target: "partner" },
+    { studyId, url: "https://example.org" },
+    { studyId, repetitions: 3 },
+    { studyId: "bad" },
+    { controls: true },
+  ])
+    assert.equal((await request("batch", body)).status, 400);
+  assert.equal((await request("batch", { studyId: randomUUID() })).status, 404);
+  assert.equal(
+    (await request("batch", { studyId, target: "partner" })).status,
+    403,
+  );
+  await db.put(ws, "study", studyId, { ...study, result: { version: "old" } });
+  assert.equal((await request("batch", { studyId })).status, 409);
+  await db.put(ws, "study", studyId, {
+    ...study,
+    input: { ...study.input, profiles: [study.input.profiles[0]] },
+  });
+  assert.equal((await request("batch", { studyId })).status, 400);
+  await db.put(ws, "study", studyId, study);
+  process.env.SIMULA_AGENT_STUDY_TOKEN_LIMIT = "143999";
+  assert.equal((await request("batch", { studyId })).status, 409);
+  assert.equal((await request()).data.runs.length, 0);
+  const batch = await request("batch", { studyId, repetitions: 1 });
+  assert.equal(batch.data.runs.length, 6);
+  for (const run of batch.data.runs) {
+    await request(run.id + "/claim", {});
+    await request(run.id + "/result", {
+      outcome: "executor_error",
+      model: "local",
+      durationMs: 1,
+    });
+  }
+  assert.equal(
+    (await request("batch", { studyId, repetitions: 1 })).status,
+    409,
+  );
+});
+test("access is revocable, workspace and batch bound, short-lived and confined to execution", async (t) => {
+  const { db, ws, studyId, request } = lab(t);
+  assert.equal((await request("access", {})).status, 409);
+  const {
+    data: { runs },
+  } = await request("batch", { studyId });
+  const id = runs[0].id;
+  await db.put(ws, "agent_trial", "old", {
+    ...runs[0],
+    id: "old",
+    batchId: "other",
+    status: "completed",
+  });
+  const first = await request("access", {});
+  assert.equal(first.status, 200);
+  const { token, expiresAt } = first.data;
+  assert.ok(Date.parse(expiresAt) > Date.now());
+  assert.ok(
+    !JSON.stringify(await db.list(ws, "agent_access")).includes(
+      token.split(".").at(-1),
+    ),
+  );
+  const current = await request("", undefined, token);
+  assert.equal(current.data.runs.length, 12);
+  assert.ok(!JSON.stringify(current.data).includes("NUNCA ENVIAR"));
+  for (const path of ["access", "batch", id + "/cancel"])
+    assert.equal((await request(path, {}, token)).status, 403);
+  assert.equal((await request("old", undefined, token)).status, 404);
+  assert.equal((await request(id, undefined, token)).data.run.id, id);
+  assert.equal((await request(id + "/claim", {}, token)).status, 200);
+  const second = (await request("access", {})).data.token;
+  assert.equal((await request("", undefined, token)).status, 401);
+  assert.equal((await request("", undefined, "invalid")).status, 401);
+  assert.equal((await request("", undefined, second)).status, 200);
+  const saved = await db.get<Record<string, string>>(
+    ws,
+    "agent_access",
+    "current",
+  );
+  await db.put(ws, "agent_access", "current", {
+    ...saved,
+    expiresAt: new Date(0).toISOString(),
+  });
+  assert.equal((await request("", undefined, second)).status, 401);
+});
+test("server replays study results, rejects fabricated success, late cancellation and duplicate finalization", async (t) => {
+  const { request, studyId } = lab(t);
+  const {
+    data: { runs },
+  } = await request("batch", { studyId });
+  const id = runs[0].id;
+  const state = {
+    service: "Consulta",
+    duration: 30,
+    availability: "09:00",
+    bookings: [
+      { id: "reservation", customer: "Cliente fictício", time: "09:00" },
+    ],
+  };
+  const payload = { state, outcome: "finished", model: "test", durationMs: 1 };
+  await request(id + "/claim", {});
+  const result = await request(id + "/result", payload);
+  assert.equal(result.status, 200);
+  assert.equal(result.data.run.evaluation.success, false);
+  assert.equal((await request(id + "/cancel", {})).status, 409);
+  assert.equal((await request(id + "/result", payload)).status, 409);
+  const other = runs[1].id;
+  await request(other + "/claim", {});
+  const cancel = await request(other + "/cancel", {});
+  assert.equal(trialActive(cancel.data.run), true);
+  assert.equal(
+    trialActive({ ...cancel.data.run, claimedAt: new Date(0).toISOString() }),
+    false,
+  );
+  const done = await request(other + "/result", payload);
+  assert.equal(trialActive(done.data.run), false);
+  assert.equal(done.data.run.outcome, "cancelled");
+  assert.equal((await request(other + "/result", payload)).status, 409);
+});
+
+const actions: AgentAction[] = [
+  { type: "fill", label: "Serviço", value: "Consulta" },
+  { type: "fill", label: "Duração", value: "30" },
+  { type: "click", label: "Salvar serviço" },
+  { type: "fill", label: "Horário disponível", value: "09:00" },
+  { type: "click", label: "Salvar disponibilidade" },
+  { type: "fill", label: "Cliente", value: "Cliente fictício" },
+  { type: "fill", label: "Horário da reserva", value: "09:00" },
+  { type: "click", label: "Confirmar reserva" },
+  { type: "click", label: "Confirmar reserva" },
+  { type: "finish" },
+];
+
+test("partner sandbox mirrors only synthetic data once per operation and reads final state independently", async (t) => {
+  const { studyId, request } = lab(t);
+  const token = randomBytes(20).toString("hex");
+  const received: {
+    url: string;
+    body: string;
+    header: string | undefined;
+    method: string | undefined;
+    key: string | string[] | undefined;
+  }[] = [];
+  const state: FixtureState = {
+    service: "Consulta",
+    duration: 30,
+    availability: "09:00",
+    bookings: [{ id: "test", customer: "Cliente fictício", time: "09:00" }],
+  };
+  const server = createServer(async (req, res) => {
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const url = req.url ?? "";
+    received.push({
+      url,
+      body,
+      header: req.headers.authorization,
+      key: req.headers["idempotency-key"],
+      method: req.method,
+    });
+    const [, , , id, variant] = url.split("/");
+    if (req.method === "GET") {
+      res.setHeader("content-type", "application/json");
+      res.end(JSON.stringify({ sandbox: true, id, variant, state }));
+    } else {
+      res.statusCode = 204;
+      res.end();
+    }
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => {
+    server.close();
+  });
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  Object.assign(process.env, {
+    SIMULA_PARTNER_MODE: "true",
+    SIMULA_PARTNER_TOKEN: token,
+    SIMULA_PARTNER_PORT: "http://not-an-address",
+  });
+  assert.equal(
+    (await request("batch", { studyId, target: "partner" })).status,
+    403,
+  );
+  process.env.SIMULA_PARTNER_PORT = String(address.port);
+  const {
+    data: { runs },
+  } = await request("batch", { studyId, target: "partner" });
+  for (const [i, run] of runs.slice(0, 2).entries()) {
+    const id = run.id;
+    assert.equal((await request(id + "/claim", {})).status, 200);
+    const event = {
+      step: 1,
+      action: { type: "fill", label: "Cliente", value: "real" },
+      observation: "fixture",
+      result: "ok",
+      tokens: 1,
+    };
+    assert.equal((await request(id + "/event", event)).status, 400);
+    for (const [j, action] of actions.entries()) {
+      assert.equal(
+        (await request(id + "/event", { ...event, action, step: j + 1 }))
+          .status,
+        200,
+      );
+    }
+    const fake = { ...state };
+    if (i === 1) state.bookings = [];
+    const result = await request(id + "/result", {
+      outcome: "finished",
+      state: fake,
+      model: "controlled",
+      durationMs: 1,
+    });
+    assert.equal(result.data.run.evaluation.success, i === 0);
+    assert.equal(result.data.run.evaluation.checks.partner, i === 0);
+    assert.equal(received.length, (i + 1) * 4);
+    assert.deepEqual(
+      received.slice(-4).map((r) => r.url),
+      ["service", "availability", "booking", "state"].map(
+        (command) =>
+          "/sandbox/booking-v1/" + id + "/" + run.variant + "/" + command,
+      ),
+    );
+    assert.ok(!JSON.stringify(result.data).includes(token));
+  }
+  assert.equal(received.filter((r) => r.method === "PUT").length, 6);
+  assert.equal(
+    new Set(received.filter((r) => r.method === "PUT").map((r) => r.key)).size,
+    6,
+  );
+  assert.ok(
+    received.every(
+      (r) => r.header === "Bearer " + token && !r.body.includes("NUNCA ENVIAR"),
+    ),
+  );
+});
+test("scoped executor honors guidance, separates evidence, refuses off-task actions and cleans one trial", async (t) => {
+  const { studyId, request } = lab(t);
+  const dir = await mkdtemp(join(tmpdir(), "simula-private-"));
+  process.env.SIMULA_AGENT_ARTIFACTS_DIR = dir;
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const {
+    data: { runs },
+  } = await request("batch", { studyId, repetitions: 1 });
+  const { token } = (await request("access", {})).data;
+  for (const [i, run] of runs.slice(0, 2).entries()) {
+    const id = run.id;
+    const claimed = await request(id + "/claim", {}, token);
+    let step = 0;
+    const observations: string[] = [];
+    const result = await runBrowserTrial(
+      claimed.data.run,
+      async (obs) => {
+        observations.push(obs);
+        return { action: actions[step++], tokens: 1 };
+      },
+      async () => true,
+      async (event) => {
+        const r = await request(id + "/event", event, token);
+        if (r.status !== 200) throw Error("evento inválido");
+      },
+      dir,
+    );
+    assert.ok(observations[0]?.includes("Etapas") === (i === 0));
+    assert.equal(result.outcome, "finished");
+    assert.equal(result.evaluation.success, true);
+    const saved = await request(
+      id + "/result",
+      {
+        outcome: result.outcome,
+        state: result.state,
+        model: "controlled",
+        durationMs: result.durationMs,
+      },
+      token,
+    );
+    assert.equal(saved.data.run.evaluation.success, true);
+    const file = join(dir, id, id + "-1.png");
+    assert.equal((await stat(file)).mode & 0o777, 0o600);
+  }
+  let called = false;
+  const offTask = await runBrowserTrial(
+    { ...runs[2], task: { id: "pay", goal: "real payment" } },
+    async () => {
+      called = true;
+      return { action: { type: "finish" }, tokens: 1 };
+    },
+    async () => true,
+    async () => {},
+    dir,
+  );
+  assert.equal(called, false);
+  assert.equal(offTask.outcome, "executor_error");
+  const outside = await runBrowserTrial(
+    runs[2],
+    async () => ({
+      action: { type: "fill", label: "Cliente", value: "real customer" },
+      tokens: 1,
+    }),
+    async () => true,
+    async () => {},
+    dir,
+  );
+  assert.equal(outside.outcome, "executor_error");
+  const oldPath = join(dir, runs[0].id + "-1.png");
+  await writeFile(oldPath, "legacy");
+  await removeTrialArtifacts([runs[0], { id: ".." }]);
+  await assert.rejects(stat(join(dir, runs[0].id)));
+  await assert.rejects(stat(oldPath));
+  assert.ok((await stat(join(dir, runs[1].id))).isDirectory());
+});
+
+test("on restart claimed trials cannot be replayed, remaining trials keep their versions and the grant stays batch-bound", async (t) => {
+  const { request, ws, db, studyId } = lab(t);
+  const {
+    data: { runs },
+  } = await request("batch", { studyId, repetitions: 1 });
+  const { token } = (await request("access", {})).data;
+  const [one, other] = runs;
+  assert.equal((await request(one.id + "/claim", {}, token)).status, 200);
+  const restarted = createAgentAccess(db);
+  const post = async (path: string[], body: unknown) =>
+    restarted(
+      new NextRequest("http://localhost/api/agents", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token },
+        body: JSON.stringify(body),
+      }),
+      path,
+    );
+  assert.equal((await post([one.id, "claim"], {})).status, 409);
+  await db.put(ws, "agent_trial", other.id, { ...other, version: "obsolete" });
+  assert.equal((await post([other.id, "claim"], {})).status, 409);
+  const event = {
+    step: 1,
+    action: actions[0],
+    observation: "Agenda",
+    result: "ok",
+    tokens: 12000,
+  };
+  assert.equal(
+    (
+      await post([one.id, "event"], {
+        ...event,
+        screenshot: other.id + "-1.png",
+      })
+    ).status,
+    409,
+  );
+  assert.equal((await post([one.id, "event"], event)).status, 200);
+  assert.equal(
+    (await post([one.id, "event"], { ...event, step: 2 })).status,
+    409,
+  );
+  assert.equal(
+    (
+      await post([one.id, "result"], {
+        outcome: "token_limit",
+        model: "test",
+        durationMs: 1,
+      })
+    ).status,
+    200,
+  );
+  for (const run of runs.slice(1)) await request(run.id + "/cancel", {});
+  const {
+    data: { runs: fresh },
+  } = await request("batch", { studyId });
+  assert.equal((await request(fresh[0].id + "/claim", {}, token)).status, 404);
+});

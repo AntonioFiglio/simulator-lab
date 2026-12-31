@@ -153,7 +153,8 @@ export default function App() {
   const viewer = state.workspace.role === "viewer";
   const showStudies = state.studiesEnabled !== false;
   const studyPath = pathname.match(/^\/studies(?:\/([^/]+))?$/);
-  const currentNav = nav.find((n) => n.path === (studyPath ? "/studies" : pathname));
+  const agentPath=pathname.match(/^\/agents(?:\/([a-f0-9-]{36}))?$/);
+  const currentNav = nav.find((n) => n.path === (agentPath ? "/agents" : studyPath ? "/studies" : pathname));
   let content;
   if (studyPath && showStudies)
     content = <Studies key={pathname} id={studyPath[1]} viewer={viewer} datasets={state.datasets} offers={state.offers} navigate={navigate}/>;
@@ -165,7 +166,7 @@ export default function App() {
       ? <Notice>Simulação não encontrada neste workspace.</Notice>
       : <Financial key={match?.[1] ?? "standalone"} saved={state.financials} onSave={refresh}
           simulation={match ? state.simulations.find((s) => s.id === match[1]) : undefined} />;
-  else if (pathname === "/agents") content = <Agents />;
+  else if (agentPath) content = <Agents key={pathname} studyId={agentPath[1]} studiesEnabled={showStudies} />;
   else if (pathname === "/data/import")
     content = <DataImport datasets={state.datasets} refresh={refresh} navigate={navigate} />;
   else if (pathname === "/customers")
