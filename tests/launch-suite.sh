@@ -59,6 +59,7 @@ run_test() {
 }
 run_test accounts-live
 run_test uploads-live
+run_test profile-pages-live
 SIMULA_QUEUE_MODE=true run_test queue-live
 start_server
 for spec in accounts-smoke uploads-smoke study-smoke validation-smoke launch-smoke journey-smoke;do

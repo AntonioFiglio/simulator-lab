@@ -1,3 +1,4 @@
+import { profilePage, profileDetail, replayProfiles } from "@/lib/profile-pages";
 import { handleAccounts, resolveAccess } from "@/lib/accounts";
 import { isQueueEnabled, queueBusy, enqueueSimulation, cancelSimulation } from "../../../../../services/queue";
 import { studies } from "@/lib/studies";
@@ -202,39 +203,15 @@ async function handle(
       return json({ id: dataset.id });
     }
     if (action === "customers") {
-      const id = req.nextUrl.searchParams.get("dataset") ?? "";
-      const d = await get<Dataset>(workspace, "dataset", id);
-      if (!d) throw Error("Base não encontrada.");
-      const q = (req.nextUrl.searchParams.get("q") ?? "").toLowerCase(),
-        segment = req.nextUrl.searchParams.get("segment");
-      const profiles = d.profiles.filter(
-        (p) =>
-          (!segment || p.segmentId === segment) &&
-          p.id.toLowerCase().includes(q),
-      );
-      const offset = Math.max(
-        0,
-        Number(req.nextUrl.searchParams.get("offset") ?? 0) || 0,
-      );
-      return json({
-        profiles: profiles.slice(offset, offset + 50),
-        total: profiles.length,
-      });
+      const params = req.nextUrl.searchParams;
+      return json(await profilePage(
+        workspace, params.get("dataset") ?? "", params.get("q") ?? "",
+        params.get("segment"), Number(params.get("offset")),
+      ));
     }
     if (action === "customer") {
-      const d = await get<Dataset>(
-        workspace,
-        "dataset",
-        req.nextUrl.searchParams.get("dataset") ?? "",
-      );
-      const p = d?.profiles.find(
-        (p) => p.id === req.nextUrl.searchParams.get("id"),
-      );
-      if (!d || !p) throw Error("Perfil não encontrado.");
-      return json({
-        profile: p,
-        history: d.purchases.filter((h) => h.customerId === p.id),
-      });
+      const params = req.nextUrl.searchParams;
+      return json(await profileDetail(workspace, params.get("dataset") ?? "", params.get("id") ?? ""));
     }
     if (action === "offer/interpret" && req.method === "POST") {
       return json(await understandOffer(await req.json()));
@@ -370,14 +347,10 @@ async function handle(
             ) / 250,
           ) * 250;
         const batch = await readBatch(workspace, id, scenario, start);
-        const dataset = await get<Dataset>(workspace, "dataset", sim.datasetId);
-        return json({
-          ...batch,
-          profiles:
-            dataset?.profiles.filter((p) =>
-              batch.decisions.some((d) => d.customerId === p.id),
-            ) ?? [],
-        });
+        const profiles = await replayProfiles(
+          workspace, sim.datasetId, batch.decisions.map(d => d.customerId),
+        );
+        return json({ ...batch, profiles });
       }
       if (path[2] === "export") {
         return new NextResponse(exportSimulation(sim, key => get<CustomerDecision[]>(workspace,"decisions",key)), {
