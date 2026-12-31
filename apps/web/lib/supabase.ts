@@ -24,7 +24,9 @@ export function supabaseAdmin() {
   } catch {
     throw new StorageError("SUPABASE_URL inválida.");
   }
-  if (parsed.protocol !== "https:" || parsed.username || parsed.password) {
+  const local = process.env.SIMULA_LOCAL_SUPABASE === "true" &&
+    parsed.protocol === "http:" && parsed.hostname === "127.0.0.1";
+  if ((!local && parsed.protocol !== "https:") || parsed.username || parsed.password) {
     throw new StorageError(
       "SUPABASE_URL deve ser uma URL HTTPS do projeto hospedado.",
     );

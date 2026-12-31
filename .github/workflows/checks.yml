@@ -1,0 +1,30 @@
+name: checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Check navigation without provider credentials
+        run: |
+          node node_modules/next/dist/bin/next start apps/web --hostname 127.0.0.1 --port 3007 &
+          pid=$!
+          trap 'kill "$pid"' EXIT
+          curl --retry 15 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:3007/ -o /dev/null
+          node --import tsx tests/ui-smoke.ts
