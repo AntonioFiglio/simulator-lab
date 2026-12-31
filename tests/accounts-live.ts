@@ -16,10 +16,12 @@ const legacy = token(), other = token();
 const workspace = digest(legacy);
 const userIds = new Set<string>();
 
+const scopes = new Map<string,string>();
 function request(action: string, cookie?: string, input?: object) {
+  const scope = cookie && scopes.get(cookie);
   return new NextRequest("http://localhost/api/" + action, {
     method: input ? "POST" : "GET",
-    headers: { "Content-Type": "application/json", ...(cookie ? { cookie: "simula_session=" + cookie } : {}) },
+    headers: { "Content-Type": "application/json", ...(scope ? {"X-Simula-Scope":scope} : {}), ...(cookie ? { cookie: "simula_session=" + cookie } : {}) },
     body: input && JSON.stringify(input),
   });
 }
@@ -32,6 +34,14 @@ async function access(cookie: string, action: string, expected: number | string,
   const result = await resolveAccess(request(action, cookie, body), action);
   assert.equal(result instanceof NextResponse ? result.status : result.role, expected, action);
   return result;
+}
+async function remember(cookie:string, role:string) {
+  scopes.delete(cookie);
+  const grant = await access(cookie, "state", role);
+  if(!("scope" in grant) || typeof grant.scope !== "string" || !grant.scope) throw Error("Escopo da sessão ausente.");
+  assert.ok(!grant.scope.includes(workspace));
+  scopes.set(cookie,grant.scope);
+  return grant.scope;
 }
 async function code(email: string) {
   const result = await supabaseAdmin().auth.admin.generateLink({ type: "magiclink", email });
@@ -73,7 +83,9 @@ async function main() {
     await access(owner, "state", 401);
     await access(other, "state", "owner");
     process.env.SIMULA_ACCOUNTS = "true";
-    await access(owner, "state", "admin");
+    await access(owner,"privacy/delete",409,{});
+    await account("member",owner,{email:member,role:"viewer"},409);
+    await remember(owner,"admin");
     await account("verify", undefined, {email: admin, code: proof}, 401);
     const status = await (await account("",owner)).json();
     assert.equal(status.email === admin, true);
@@ -88,7 +100,7 @@ async function main() {
     await account("verify",undefined,{email:member,code:await code(member)},403);
     await account("member",owner,{email:member,role:"viewer"});
     const reader = session(await account("verify", undefined, { email: member, code: await code(member) }));
-    await access(reader, "state", "viewer");
+    await remember(reader,"viewer");
     await access(reader, "customers", 403);
     await access(reader, "simulation", 403, {});
     await account("member", reader, { email: outsider, role: "analyst" }, 403);
@@ -104,25 +116,38 @@ async function main() {
     console.log("PASS pending member, permissions, live downgrade/upgrade, revocation and blocked return");
 
     const separate = session(await account("verify", other, { email: outsider, link:true, code:await code(outsider) }));
+    await remember(separate,"admin");
     await account("switch", separate, {id:status.organizations[0].id},403);
     await account("member", separate, {email:admin, role:"analyst"});
     await account("logout",owner,{});
     await access(owner, "state", 401);
     const restored = session(await account("verify", undefined, {email:admin, code:await code(admin)}));
+    const previous = await remember(restored,"admin");
     const restoredInfo = await (await account("",restored)).json();
     assert.equal(restoredInfo.organizations.length,2);
     await access(restored,"state","admin");
     const destination = restoredInfo.organizations.find((org:{active:boolean}) => !org.active);
     await account("switch",restored,{id:destination.id});
+    await access(restored,"financial",409,{});
+    await access(restored,"state",409);
+    await account("member",restored,{email:member,role:"viewer"},409);
+    await account("logout",restored,{},409);
+    await account("switch",restored,{id:status.organizations[0].id},409);
+    await account("",restored,undefined,409);
+    const current = await remember(restored,"analyst");
+    assert.ok(current !== previous);
     const switched = await access(restored,"state","analyst");
     assert.ok("workspace" in switched && switched.workspace === digest(other));
     console.log("PASS logout, recovery by numeric OTP, isolation and authorized workspace switch");
 
     const expiredSession = session(await account("verify", undefined, {email:admin, code:await code(admin)}));
+    await remember(expiredSession,"admin");
     const expired = await db.from("simula_sessions").update({expires_at:past}).eq("token_hash",digest(expiredSession)).select("expires_at");
     assert.equal(expired.data?.length,1);
     await access(expiredSession,"state",401);
     await account("member",expiredSession,{email:member,role:"viewer"},401);
+    await account("",expiredSession,undefined,401);
+    scopes.delete(expiredSession);
     const recheck = await (await account("",expiredSession)).json();
     assert.deepEqual(recheck,{enabled:true});
     for(let i=1;i<=19;i++) await account("member",separate,{email:"member-"+i+"@example.invalid",role:"viewer"},i<19?200:409);

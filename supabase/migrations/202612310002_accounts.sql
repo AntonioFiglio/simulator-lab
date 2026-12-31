@@ -105,18 +105,20 @@ $$;
 
 -- Recheck role, expiry and provider identity on every request. Membership
 -- deletion cascades active sessions; a downgrade takes effect on the next read.
+drop function if exists public.simula_account(text,text,text,text,uuid);
 create or replace function public.simula_account(
   p_token text, p_action text,
-  p_email text default null, p_role text default null, p_organization uuid default null
+  p_email text default null, p_role text default null, p_organization uuid default null,
+  p_scope text default null
 ) returns jsonb language plpgsql security definer set search_path='' as $$
 declare
   current_member public.simula_members%rowtype;
   target text;
   result jsonb;
 begin
-  if p_action='logout' then
-    delete from public.simula_sessions where token_hash=p_token;
-    return '{"ok":true}'::jsonb;
+  -- Keep a concurrent switch from moving an in-flight edit to a different organization.
+  if p_action in ('logout','switch','member') then
+    perform 1 from public.simula_sessions where token_hash=p_token for update;
   end if;
   select m.* into current_member from public.simula_sessions s
     join public.simula_members m using (workspace,user_id)
@@ -124,7 +126,15 @@ begin
     where s.token_hash=p_token and s.expires_at>now() and u.email_confirmed_at is not null
       and u.deleted_at is null and (u.banned_until is null or u.banned_until <= now());
   if not found then return '{"error":"expired"}'::jsonb; end if;
-  if p_action='resolve' then
+  if (p_action in ('logout','switch','member') or p_scope is not null)
+    and p_scope is distinct from encode(sha256(convert_to(
+      'simula-scope:' || p_token || ':' || current_member.workspace, 'UTF8')), 'hex') then
+    return '{"error":"changed"}'::jsonb;
+  end if;
+  if p_action='logout' then
+    delete from public.simula_sessions where token_hash=p_token;
+    return '{"ok":true}'::jsonb;
+  elsif p_action='resolve' then
     return jsonb_build_object('workspace',current_member.workspace,'role',current_member.role);
   elsif p_action='switch' then
     select m.workspace into target from public.simula_members m
@@ -172,10 +182,10 @@ begin
 end;
 $$;
 revoke all on function public.simula_auth_limit(text,boolean,text),
-  public.simula_sign_in(uuid,text,text,text), public.simula_account(text,text,text,text,uuid)
+  public.simula_sign_in(uuid,text,text,text), public.simula_account(text,text,text,text,uuid,text)
   from public,anon,authenticated;
 grant execute on function public.simula_auth_limit(text,boolean,text),
-  public.simula_sign_in(uuid,text,text,text), public.simula_account(text,text,text,text,uuid)
+  public.simula_sign_in(uuid,text,text,text), public.simula_account(text,text,text,text,uuid,text)
   to service_role;
 notify pgrst,'reload schema';
 commit;

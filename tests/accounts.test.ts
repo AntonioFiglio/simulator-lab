@@ -64,3 +64,25 @@ test("reject untrusted links, invalid OTP, role escalation, extra parameters and
     }
   }
 });
+
+test("an initial login and an invalid OTP do not reload the page, an expired scoped session does", async () => {
+  const {handleWorkspaceError, setWorkspaceScope, workspaceHeaders} = await import("../apps/web/lib/workspace-client");
+  let reloads = 0;
+  const original = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis,"window",{configurable:true,value:{location:{reload:()=>reloads++}}});
+  try {
+    assert.deepEqual(workspaceHeaders(), {});
+    handleWorkspaceError(401,{});
+    setWorkspaceScope("tab");
+    assert.deepEqual(workspaceHeaders(), {"X-Simula-Scope":"tab"});
+    handleWorkspaceError(401,{code:"invalid_code"});
+    assert.equal(reloads,0);
+    handleWorkspaceError(401,{});
+    handleWorkspaceError(401,{});
+    assert.equal(reloads,1);
+  } finally {
+    setWorkspaceScope();
+    if (original) Object.defineProperty(globalThis,"window",original);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});

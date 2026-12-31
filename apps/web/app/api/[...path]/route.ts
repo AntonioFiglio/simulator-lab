@@ -106,7 +106,7 @@ async function handle(
         (a, b) => a.createdAt.localeCompare(b.createdAt),
       );
       return json({
-        workspace: { ...info, role },
+        workspace: { ...info, role, scope: access.scope },
         queueEnabled: isQueueEnabled(),
         studiesEnabled: process.env.SIMULA_STUDIES_DISABLED !== "true",
         datasets,

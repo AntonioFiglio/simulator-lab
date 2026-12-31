@@ -1,5 +1,6 @@
 "use client";
 import type { ReactNode } from "react";
+import { handleWorkspaceError, notifySessionChange, setWorkspaceScope, workspaceHeaders } from "../lib/workspace-client";
 export const money = (n: number) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
     n,
@@ -73,20 +74,28 @@ export function Metric({
   );
 }
 export async function api<T = any>(path: string, body?: unknown): Promise<T> {
+  const headers = workspaceHeaders();
   const response = await fetch(
     "/api/" + path,
     body instanceof FormData
-      ? { method: "POST", body }
+      ? { method: "POST", headers, body }
       : body === undefined
-        ? {}
+        ? { headers }
         : {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { ...headers, "Content-Type": "application/json" },
             body: JSON.stringify(body),
           },
   );
   const data = await response.json();
-  if (!response.ok)
+  if (!response.ok) {
+    handleWorkspaceError(response.status, data);
     throw Error(data.error ?? "Não foi possível completar a ação.");
+  }
+  if (path === "state") setWorkspaceScope(data.workspace.scope);
+  if (body !== undefined && ["session","privacy/delete","accounts/verify","accounts/logout","accounts/switch"].includes(path)) {
+    if (path === "privacy/delete" || path === "session") setWorkspaceScope();
+    notifySessionChange();
+  }
   return data;
 }

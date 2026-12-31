@@ -14,7 +14,7 @@ type Account = {
   members?: Member[];
 };
 
-export default function Accounts({ workspace }: { workspace?: string }) {
+export default function Accounts({ workspace, owner }: { workspace?: string; owner?: boolean }) {
   const [status, setStatus] = useState<Account>();
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -23,7 +23,7 @@ export default function Accounts({ workspace }: { workspace?: string }) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [role, setRole] = useState("viewer");
-  const link = workspace !== undefined;
+  const link = owner === true;
   useEffect(() => {
     let alive = true;
     api<Account>("accounts").then(result => {
@@ -57,6 +57,11 @@ export default function Accounts({ workspace }: { workspace?: string }) {
     {notice && <p role="status">{notice}</p>}
   </>;
   if (!status?.enabled) return messages;
+  if (!status.role && workspace !== undefined && !link) {
+    return <Card className="accounts"><p role="alert">Sessão encerrada.</p>
+      <button onClick={() => window.location.assign("/")}>Entrar novamente</button>
+    </Card>;
+  }
   if (!status.role) {
     const signIn = <>
       <h2>{link ? "Vincular e proteger este workspace" : "Entrar ou recuperar acesso"}</h2>

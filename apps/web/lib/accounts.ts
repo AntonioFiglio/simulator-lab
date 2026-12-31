@@ -10,10 +10,10 @@ import type { Database } from "./supabase.types";
 type Role = "owner" | "admin" | "analyst" | "viewer";
 type Identity = { workspace: string; role: Exclude<Role, "owner"> };
 type Info = { name: string; createdAt?: string };
-type Access = { workspace: string; role: Role; info: Info };
+type Access = { workspace: string; role: Role; info: Info; scope: string };
 type AccountResult =
   | Identity
-  | { error: "expired" | "forbidden" | "limit" }
+  | { error: "expired" | "forbidden" | "limit" | "changed" }
   | { ok: true }
   | { email: string; role: Identity["role"]; organizations: unknown[]; members?: unknown[] };
 type AccountDb = { public: Database["public"] & {
@@ -27,7 +27,7 @@ type AccountDb = { public: Database["public"] & {
       Returns: "denied" | "claimed" | "ok";
     };
     simula_account: {
-      Args: { p_token: string; p_action: string; p_email?: string; p_role?: string; p_organization?: string };
+      Args: { p_token: string; p_action: string; p_email?: string; p_role?: string; p_organization?: string; p_scope?: string };
       Returns: AccountResult;
     };
   };
@@ -36,6 +36,13 @@ type AccountDb = { public: Database["public"] & {
 const accounts = () => supabaseAdmin() as unknown as SupabaseClient<AccountDb>;
 const enabled = () => process.env.SIMULA_ACCOUNTS === "true" && !!process.env.SUPABASE_ANON_KEY;
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+// Correlate each tab with the session and workspace it actually rendered.
+// This digest is not an access credential. Also checked by simula_account.
+const tabScope = (key: string, workspace: string) => hash("simula-scope:" + key + ":" + workspace);
+const changed = () => response({
+  code: "workspace_changed",
+  error: "A sessão ou o workspace mudou. Recarregue a página antes de continuar.",
+}, 409);
 const sessionKey = (req: NextRequest) => {
   const value = req.cookies.get("simula_session")?.value;
   return value && /^[a-f0-9]{64}$/.test(value) ? hash(value) : undefined;
@@ -89,18 +96,23 @@ export function canAccess(role: Role, method: string, action: string) {
 export async function resolveAccess(req: NextRequest, action: string): Promise<Access | NextResponse> {
   const key = sessionKey(req);
   if (!key) return failure("Abra um workspace para continuar.", 401);
+  const sent = req.headers.get("X-Simula-Scope");
   const legacy = await workspaceInfo(key);
   if (legacy) {
     if (legacy.linked) return expired();
-    return { workspace: key, role: "owner", info: legacy.info };
+    const scope = tabScope(key, key);
+    if (sent !== null && sent !== scope) return changed();
+    return { workspace: key, role: "owner", info: legacy.info, scope };
   }
   if (!enabled()) return failure("Workspace indisponível.", 401);
   const access = await account({ p_token: key, p_action: "resolve" });
   if (!("workspace" in access)) return expired();
+  const scope = tabScope(key, access.workspace);
+  if ((sent !== null || req.method !== "GET") && sent !== scope) return changed();
   if (!canAccess(access.role, req.method, action)) return forbidden();
   const active = await workspaceInfo(access.workspace);
   if (!active?.linked) return expired();
-  return { ...access, info: active.info };
+  return { ...access, info: active.info, scope };
 }
 
 const email = z.string().trim().max(254).email().toLowerCase();
@@ -130,6 +142,10 @@ async function authenticate(req: NextRequest, action: "code" | "verify", body: u
   const key = sessionKey(req);
   const legacy = key && await workspaceInfo(key);
   if (input.link && (!legacy || legacy.linked)) return expired();
+  const sent = req.headers.get("X-Simula-Scope");
+  if (sent !== null && (!key || !input.link || sent !== tabScope(key, key))) return changed();
+  if (!input.link && key && !legacy &&
+      "workspace" in await account({ p_token: key, p_action: "resolve" })) return changed();
   if (!input.link && legacy && !legacy.linked)
     return failure("Vincule este workspace em Privacidade antes de trocar de conta.", 409);
 
@@ -160,7 +176,7 @@ async function authenticate(req: NextRequest, action: "code" | "verify", body: u
   // No provider access or refresh token is stored or sent to the browser.
   if (data.session) await auth.signOut({ scope: "local" });
   if (invalid || !user?.email_confirmed_at || user.email?.toLowerCase() !== input.email)
-    return failure("Código inválido ou expirado. Peça outro código.", 401);
+    return response({code:"invalid_code", error:"Código inválido ou expirado. Peça outro código."}, 401);
   const value = randomBytes(32).toString("hex");
   const result = await accounts().rpc("simula_sign_in", {
     p_user: user.id, p_token: hash(value),
@@ -178,9 +194,16 @@ export async function handleAccounts(req: NextRequest, path: string[]) {
   if (!enabled()) return status ? response({ enabled: false }) : failure("Contas desativadas.", 404);
   try {
     const key = sessionKey(req);
+    const p_scope = req.headers.get("X-Simula-Scope") ?? undefined;
     if (status) {
-      if (!key) return response({ enabled: true });
-      const data = await account({ p_token: key, p_action: "status" });
+      if (!key) return p_scope ? expired() : response({ enabled: true });
+      if (p_scope === tabScope(key, key)) {
+        const legacy = await workspaceInfo(key);
+        return legacy && !legacy.linked ? response({ enabled: true }) : expired();
+      }
+      const data = await account({ p_token: key, p_action: "status", p_scope });
+      if ("error" in data && data.error === "changed") return changed();
+      if (p_scope && "error" in data) return expired();
       return response("email" in data ? { enabled: true, ...data } : { enabled: true });
     }
     if (req.method !== "POST") return failure("Método não permitido.", 405);
@@ -201,9 +224,10 @@ export async function handleAccounts(req: NextRequest, path: string[]) {
     }
     const result = await account({
       p_token: key, p_action: action, p_email: edit?.email, p_role: edit?.role,
-      p_organization: target?.id,
+      p_organization: target?.id, p_scope,
     });
     if ("error" in result) {
+      if (result.error === "changed") return changed();
       if (result.error === "limit") return failure("Limite de 20 membros por workspace.", 409);
       return result.error === "expired" ? expired() : forbidden();
     }

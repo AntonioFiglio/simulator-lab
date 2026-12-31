@@ -16,6 +16,7 @@ import {
   Activity,
 } from "lucide-react";
 import Accounts from "./Accounts";
+import { watchSessionChanges } from "../lib/workspace-client";
 import Studies from "./Studies";
 import Agents from "./Agents";
 import Financial from "./Financial";
@@ -31,7 +32,7 @@ import type {
   Simulation,
 } from "@packages/contracts";
 type State = {
-  workspace: { name: string; role?:string };
+  workspace: { name: string; role?:string; scope?:string };
   studiesEnabled?:boolean; queueEnabled?:boolean;
   datasets: any[];
   offers: OfferSpec[];
@@ -77,7 +78,9 @@ export default function App() {
     }
   }, []);
   useEffect(() => {
+    const stop = watchSessionChanges();
     refresh();
+    return stop;
   }, [refresh]);
   const navigate = (p: string) => {
     router.push(p);
@@ -215,7 +218,7 @@ export default function App() {
             <p>Minimização, isolamento e transparência.</p>
           </div>
         </div>
-        <Accounts workspace={state.workspace.name} />
+        <Accounts workspace={state.workspace.name} owner={state.workspace.role === "owner"} />
         <Card>
           <h2>Como o laboratório trata os dados</h2>
           <dl>
@@ -521,7 +524,7 @@ export default function App() {
           </span>
           <div>
             <strong>{state.workspace.name}</strong>
-            <small>Workspace privado</small>
+            <small>{state.workspace.role === "owner" ? "Workspace privado" : "Workspace vinculado"}</small>
           </div>
         </div>
         <span className="nav-label">VISÃO DO NEGÓCIO</span>
