@@ -245,7 +245,7 @@ export default function App() {
             <div>
               <dt>Retenção</dt>
               <dd>
-                Estudos, dados e capturas do piloto ficam até a exclusão do espaço. Prévias podem conter dados originais e expiram em uma hora. Backups, conta de login e dados processados por provedores seguem políticas próprias.
+                Estudos e dados ficam até a exclusão do espaço. O acesso a capturas do piloto expira em sete dias por padrão, conforme a configuração do operador. Prévias podem conter dados originais e expiram em uma hora. Backups, conta de login e dados processados por provedores seguem políticas próprias.
               </dd>
             </div>
           </dl>

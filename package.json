@@ -10,6 +10,7 @@
     "test": "node --conditions=react-server --import tsx --test tests/*.test.ts",
     "test:launch": "bash tests/launch-suite.sh",
     "queue:work": "node --conditions=react-server --import tsx services/queue/worker.ts",
+    "captures:expire": "tsx services/agents/expire.ts",
     "agents:run": "tsx services/agents/run.ts"
   },
   "dependencies": {

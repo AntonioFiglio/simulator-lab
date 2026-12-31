@@ -1,11 +1,12 @@
 import "server-only";
-import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { get } from "./db";
 import type { TrialRun } from "@packages/agent-runtime";
-import { artifactRoot } from "../../../services/agents/artifacts";
+import {
+  artifactRoot,
+  readScreenshot,
+} from "../../../services/agents/artifacts";
 
 export async function capture(workspace: string, id: string, step: string) {
   const unavailable = () =>
@@ -24,8 +25,8 @@ export async function capture(workspace: string, id: string, step: string) {
   )
     return unavailable();
   const root = artifactRoot();
-  const bytes = await readFile(resolve(root, id, filename)).catch(() =>
-    readFile(resolve(root, filename)).catch(() => undefined),
+  const bytes = await readScreenshot(root, id, Number(step)).catch(
+    () => undefined,
   );
   if (!bytes) return unavailable();
   return new NextResponse(new Uint8Array(bytes), {
