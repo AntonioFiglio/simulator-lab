@@ -2,7 +2,8 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { NextRequest } from "next/server";
-import { get, list, put } from "./db";
+import {summarizeStudy} from "./summaries";
+import { get, summaries, putSummary } from "./db";
 import type { Dataset } from "@packages/contracts";
 import {
   evaluateStudy,
@@ -51,7 +52,7 @@ export async function studies(
       input,
       result: evaluateStudy(input),
     };
-    await put(workspace, "study", study.id, study);
+    await putSummary(workspace, "study", study.id, study, summarizeStudy(study));
     return study;
   }
   if (path.length === 1 && req.method === "GET") {
@@ -60,20 +61,7 @@ export async function studies(
     return study;
   }
   if (!path.length && req.method === "GET") {
-    return (await list<Study>(workspace, "study"))
-      .reverse()
-      .map(({ id, createdAt, parentId, input, result }) => ({
-        id,
-        createdAt,
-        parentId,
-        question: input.question,
-        kind: input.kind,
-        profiles: input.profiles.length,
-        variants: input.variants.length,
-        verdict: result.verdict,
-        leaders: result.leaders,
-        coverage: result.coverage,
-      }));
+    return (await summaries(workspace,"study",summarizeStudy)).sort((a,b)=>b.createdAt.localeCompare(a.createdAt));
   }
   throw Error("Use uma cópia para revisar o estudo.");
 }

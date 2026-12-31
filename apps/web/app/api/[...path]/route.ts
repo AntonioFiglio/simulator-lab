@@ -10,7 +10,8 @@ import {
   createHash,
 } from "node:crypto";
 import { z } from "zod";
-import { get, put, list, remove } from "@/lib/db";
+import { summarizeDataset, exportSimulation } from "@/lib/summaries";
+import { get, put, list, remove, putSummary, summaries, removeRecord } from "@/lib/db";
 import { StorageError } from "@/lib/supabase";
 import { parseFile, normalize, type RawRow } from "@packages/ingestion";
 import { profileDataset, segmentDefinitions } from "@packages/profiling";
@@ -100,44 +101,14 @@ async function handle(
     if (action === "offer/chat" || action === "offer/transcribe")
       return json(await handleOfferChat(req, workspace, action));
     if (action === "state") {
-      const uploads = await list<{ createdAt: number }>(workspace, "upload");
-      if (uploads.some((u) => Date.now() - u.createdAt > 3600000))
-        await remove(workspace, "upload");
-      const datasets = (await list<Dataset>(workspace, "dataset")).sort(
+      const datasets = (await summaries(workspace,"dataset",summarizeDataset)).sort(
         (a, b) => a.createdAt.localeCompare(b.createdAt),
       );
       return json({
         workspace: info,
         queueEnabled: isQueueEnabled(),
         studiesEnabled: process.env.SIMULA_STUDIES_DISABLED !== "true",
-        datasets: datasets.map(({ purchases, profiles, ...d }) => ({
-          ...d,
-          profileCount: profiles.length,
-          distinctFeatures: new Set(profiles.map(p => JSON.stringify(p.features))).size,
-          segments: Object.fromEntries(
-            [...new Set(profiles.map((p) => p.segmentId ?? ""))].map((s) => [
-              s,
-              profiles.filter((p) => p.segmentId === s).length,
-            ]),
-          ),
-          categories: [
-            ...new Set(purchases.map((p) => p.category).filter(Boolean)),
-          ],
-          anonymousCategories: Object.fromEntries(
-            [
-              ...new Set(
-                purchases
-                  .filter((p) => !p.customerId)
-                  .map((p) => p.category ?? "Desconhecida"),
-              ),
-            ].map((c) => [
-              c,
-              purchases.filter(
-                (p) => !p.customerId && (p.category ?? "Desconhecida") === c,
-              ).length,
-            ]),
-          ),
-        })),
+        datasets,
         offers: await list<OfferSpec>(workspace, "offer"),
         simulations: await list<Simulation>(workspace, "simulation"),
         financials: await list<FinancialAnalysis>(workspace, "financial"),
@@ -172,7 +143,6 @@ async function handle(
         file.name,
       );
       const id = randomUUID();
-      await remove(workspace, "upload");
       await put(workspace, "upload", id, {
         rows,
         name: file.name,
@@ -212,23 +182,23 @@ async function handle(
           body.confirmAmbiguous,
         ),
       );
-      await put(workspace, "dataset", dataset.id, dataset);
-      await remove(workspace, "upload");
+      await putSummary(workspace,"dataset",dataset.id,dataset,summarizeDataset(dataset));
+      await removeRecord(workspace, "upload",body.id);
       return json({ id: dataset.id });
     }
     if (action === "preset" && req.method === "POST") {
-      const existing = await list<Dataset>(workspace, "dataset");
+      const existing = await summaries(workspace, "dataset",summarizeDataset);
       if (existing.length || info.name.trim() !== "Meu laboratório")
         return json({ created: false });
       const dataset = demoDataset(workspace);
       // A fixed ID keeps repeated initialization requests from creating extra bases.
       dataset.id = "preset-demo-v1";
-      await put(workspace, "dataset", dataset.id, dataset);
+      await putSummary(workspace,"dataset",dataset.id,dataset,summarizeDataset(dataset));
       return json({ created: true, id: dataset.id });
     }
     if (action === "demo" && req.method === "POST") {
       const dataset = demoDataset(workspace);
-      await put(workspace, "dataset", dataset.id, dataset);
+      await putSummary(workspace,"dataset",dataset.id,dataset,summarizeDataset(dataset));
       return json({ id: dataset.id });
     }
     if (action === "customers") {
@@ -410,23 +380,7 @@ async function handle(
         });
       }
       if (path[2] === "export") {
-        const decisions: CustomerDecision[] = [];
-        for (const scenario of sim.scenarios)
-          for (let start = 0; start < sim.processed; start += 250)
-            decisions.push(
-              ...(await readBatch(workspace, id, scenario.id, start)).decisions,
-            );
-        return new NextResponse(
-          JSON.stringify(
-            {
-              simulation: sim,
-              decisions,
-              caveat: "Resultados sintéticos, sem previsão de conversão real.",
-            },
-            null,
-            2,
-          ),
-          {
+        return new NextResponse(exportSimulation(sim, key => get<CustomerDecision[]>(workspace,"decisions",key)), {
             headers: {
               "Content-Type": "application/json",
               "Content-Disposition": `attachment; filename="simula-${id}.json"`,
