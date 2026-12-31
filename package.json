@@ -8,6 +8,7 @@
     "start": "next start apps/web --hostname 127.0.0.1",
     "typecheck": "tsc --noEmit -p apps/web/tsconfig.json",
     "test": "node --conditions=react-server --import tsx --test tests/*.test.ts",
+    "test:launch": "bash tests/launch-suite.sh",
     "queue:work": "node --conditions=react-server --import tsx services/queue/worker.ts",
     "agents:run": "tsx services/agents/run.ts"
   },
