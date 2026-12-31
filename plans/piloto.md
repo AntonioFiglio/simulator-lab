@@ -41,6 +41,8 @@ O custo direto é a soma das duas rodadas de execução, infraestrutura, incenti
 - **Até três dificuldades** com etapa, tipo, versão, evidência observável, frequência, gravidade e contraponto do controle.
 - **Divergências** entre os resultados sintéticos e os participantes. Informar o que nenhum método encontrou.
 - **Ação e reteste** com critério verificável, responsável, versão, resultado e limitações.
-- **Economia interna** com custo por achado, margem direta e continuidade. Manter fora da cópia do cliente se não for parte do contrato.
+- **Economia interna** com custo por achado, margem direta e continuidade. A impressão omite esses campos. Conferir também se os textos livres contêm valores ou dados confidenciais.
+
+Para incluir os resultados das 12 sessões no PDF, abra Validação com pessoas no relatório concluído antes de imprimir. A comparação discrimina sessões válidas, conclusões, bloqueios, falhas técnicas e frequência de cada dificuldade por alternativa. O resultado de compatibilidade pode ser impresso sozinho com a validação fechada.
 
 O piloto pode avançar após autorização do ambiente, verificação independente, definição de orçamento e revisão de privacidade. Para abrir autosserviço, exigir evidência de demanda recorrente, custo sustentável, equipe de suporte, acesso controlado, cobrança homologada, testes de carga e restauração na infraestrutura de destino.
