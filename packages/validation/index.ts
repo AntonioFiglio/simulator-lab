@@ -74,13 +74,14 @@ const followup = z
     decisions: z
       .array(
         z
-          .object({ issue, status: z.enum(Object.keys(actions) as (keyof typeof actions)[]) })
+          .object({ issue, status: z.enum(Object.keys(actions) as (keyof typeof actions)[]), reason:z.string().trim().max(300).optional() })
           .strict(),
       )
       .max(6)
       .refine((entries) => distinct(entries.map((d) => d.issue))),
     operations: amount.nullable(),
     sale: amount.nullable(),
+    repeat: z.enum(["unknown","declined","requested","repurchased"]).optional(),
   })
   .strict();
 export const validationCommand = z.discriminatedUnion("action", [register, observe, followup]);

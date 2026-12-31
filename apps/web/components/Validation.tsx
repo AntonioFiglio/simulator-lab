@@ -11,6 +11,7 @@ import {
 } from "../../../packages/validation";
 import { api, Badge, Card, Field, money, Notice } from "./ui";
 
+const repeatOptions = {unknown:"Ainda não informado",declined:"Sem interesse",requested:"Novo estudo solicitado",repurchased:"Recompra confirmada pela equipe"};
 const methods = { profiles: "Perfis sintéticos", control: "Controle genérico" } as const;
 const keys = ["profiles", "control"] as const;
 const value = (n: number | null) => (n === null ? "Sem dado" : money(n));
@@ -160,9 +161,10 @@ function Report({ state }: { state: ValidationState }) {
           <p>
             Mudanças adotadas · {r.adopted} · Retestes · {r.retested} · {when(f.savedAt)}
           </p>
+          <p>Continuidade · {repeatOptions[f.repeat??"unknown"]}</p>
           {f.decisions.map((d) => (
             <p key={issueKey(d.issue)}>
-              {issueKey(d.issue)} · {actions[d.status]}
+              {issueKey(d.issue)} · {actions[d.status]} {d.reason && " · "+d.reason}
             </p>
           ))}
           <p>
@@ -180,7 +182,7 @@ function Report({ state }: { state: ValidationState }) {
             valores desconhecidos em branco.
           </p>
           {r.confirmed.map((i, index) => (
-            <Field key={issueKey(i)} label={issueKey(i)}>
+            <div key={issueKey(i)}><Field label={issueKey(i)}>
               <select name={"action" + index} required defaultValue="">
                 <option disabled value="">
                   Escolha o resultado
@@ -192,7 +194,9 @@ function Report({ state }: { state: ValidationState }) {
                 ))}
               </select>
             </Field>
+            <Field label="Motivo da decisão e evidência do reteste"><input name={"reason"+index} maxLength={300} placeholder="Sem dados pessoais"/></Field></div>
           ))}
+          <Field label="Continuidade comercial"><select name="repeat">{Object.entries(repeatOptions).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></Field>
           <Amount name="operations" label="Demais custos diretos, incluindo trabalho humano" />
           <Amount name="sale" label="Valor de venda do estudo" />
           <button className="primary">Salvar acompanhamento</button>
@@ -255,9 +259,11 @@ export default function Validation({ studyId }: { studyId: string }) {
         registrationId,
         operations: cost("operations"),
         sale: cost("sale"),
+        repeat: text("repeat"),
         decisions: state.report.confirmed.map((issue, i) => ({
           issue,
           status: text("action" + i),
+          reason: text("reason"+i),
         })),
       });
     } catch (e) {

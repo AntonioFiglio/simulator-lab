@@ -3,7 +3,7 @@ import App from "@/components/App";
 export const metadata = {
   title: "Simula — Consumer Simulation Lab",
   description:
-    "Explore cenários financeiros e hipóteses de consumo com transparência.",
+    "Compare produtos, serviços e projetos por perfil sintético e valide hipóteses com pessoas.",
 };
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (

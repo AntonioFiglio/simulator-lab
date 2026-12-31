@@ -74,6 +74,8 @@ async function main() {
     await page.getByText("1 de 1 alertas confirmados").waitFor();
     await width();
     await field("action0").selectOption("resolved");
+    await fill("reason0","Reteste fictício sem o bloqueio");
+    await field("repeat").selectOption("requested");
     await fill("operations", 2.8);
     await fill("sale", 10);
     await button(/^Salvar acompanhamento$/);
@@ -84,6 +86,8 @@ async function main() {
     assert.equal(saved.report?.adopted, 1);
     assert.equal(saved.report?.retested, 1);
     assert.equal(saved.report?.directCost, 5);
+    assert.equal(saved.followup?.repeat,"requested");
+    assert.equal(saved.followup?.decisions[0].reason,"Reteste fictício sem o bloqueio");
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.reload();
     await button(/^Abrir validação$/);
