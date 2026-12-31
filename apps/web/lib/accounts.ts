@@ -18,6 +18,10 @@ type AccountResult =
   | { email: string; role: Identity["role"]; organizations: unknown[]; members?: unknown[] };
 type AccountDb = { public: Database["public"] & {
   Functions: {
+    simula_account_history: {
+      Args: { p_token: string; p_scope: string | null };
+      Returns: { events: unknown[] } | { error: "changed" | "forbidden" | "expired" };
+    };
     simula_auth_limit: {
       Args: { p_bucket: string; p_verify: boolean; p_email?: string };
       Returns: "limited" | "skip" | "ok";
@@ -195,6 +199,19 @@ export async function handleAccounts(req: NextRequest, path: string[]) {
   try {
     const key = sessionKey(req);
     const p_scope = req.headers.get("X-Simula-Scope") ?? undefined;
+    if (req.method === "GET" && action === "events") {
+      if (!key) return expired();
+      const { data, error } = await accounts().rpc("simula_account_history", {
+        p_token: key, p_scope: p_scope ?? null,
+      });
+      if (error) storageFailure(error);
+      if (!data) return expired();
+      if ("error" in data) {
+        if (data.error === "changed") return changed();
+        return data.error === "forbidden" ? forbidden() : expired();
+      }
+      return response(data);
+    }
     if (status) {
       if (!key) return p_scope ? expired() : response({ enabled: true });
       if (p_scope === tabScope(key, key)) {

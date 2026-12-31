@@ -5,6 +5,25 @@ import "../app/accounts.css";
 
 const labels = { admin: "Administrador", analyst: "Analista", viewer: "Leitor" };
 type Role = keyof typeof labels;
+const eventLabels = {
+  link: "Workspace vinculado",
+  invite: "Convite criado",
+  renew: "Convite renovado",
+  accept: "Acesso confirmado",
+  role: "Permissão alterada",
+  remove: "Acesso revogado",
+  login: "Sessão iniciada",
+  logout: "Sessão encerrada",
+  switch_in: "Entrou neste workspace",
+  switch_out: "Trocou de workspace",
+};
+type AccessEvent = {
+  action: keyof typeof eventLabels;
+  at: string;
+  reference: string;
+  role: Role;
+  previous: Role | null;
+};
 type Member = { email: string; role: Role; pending: boolean; expired: boolean };
 type Account = {
   enabled: boolean;
@@ -16,6 +35,7 @@ type Account = {
 
 export default function Accounts({ workspace, owner }: { workspace?: string; owner?: boolean }) {
   const [status, setStatus] = useState<Account>();
+  const [events, setEvents] = useState<AccessEvent[]>();
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
@@ -49,6 +69,7 @@ export default function Accounts({ workspace, owner }: { workspace?: string; own
 
   async function changeMember(address: string, permission: string) {
     await api("accounts/member", { email: address, role: permission });
+    setEvents(undefined);
     setStatus(await api<Account>("accounts"));
     setNotice(permission === "remove" ? "Acesso revogado." : "Permissão salva.");
   }
@@ -166,6 +187,25 @@ export default function Accounts({ workspace, owner }: { workspace?: string; own
           }}>Revogar</button>
         </>}
       </div>)}
+      <h3>Histórico de acesso</h3>
+      <p>Os 50 eventos mais recentes deste workspace. Cada vínculo recebe um identificador aleatório, válido apenas aqui.</p>
+      <div className="accounts-actions">
+        <button disabled={busy} onClick={() => void submit(async () => {
+          const result = await api<{events: AccessEvent[]}>("accounts/events");
+          setEvents(result.events);
+        })}>{events ? "Atualizar histórico" : "Ver histórico de acesso"}</button>
+        {events && <button disabled={busy} onClick={() => setEvents(undefined)}>Ocultar histórico</button>}
+      </div>
+      {events?.length === 0 && <p role="status">Nenhum evento registrado até agora.</p>}
+      {events?.map((event, index) => (
+        <div className="accounts-member" key={event.at + index}>
+          <div>
+            <strong>{eventLabels[event.action]}</strong>
+            <small>Vínculo {event.reference} · {event.previous && labels[event.previous] + " → "}{labels[event.role]}</small>
+          </div>
+          <time dateTime={event.at}>{new Date(event.at).toLocaleString("pt-BR")}</time>
+        </div>
+      ))}
     </>}
     {messages}
   </Card>;

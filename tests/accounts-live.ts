@@ -43,6 +43,20 @@ async function remember(cookie:string, role:string) {
   scopes.set(cookie,grant.scope);
   return grant.scope;
 }
+async function history(cookie: string) {
+  const res = await account("events", cookie);
+  assert.equal(res.headers.get("cache-control"),"no-store");
+  const {events} = await res.json();
+  assert.ok(Array.isArray(events) && events.length <= 50);
+  for(const row of events) {
+    assert.deepEqual(Object.keys(row).sort(),["action","at","previous","reference","role"]);
+    assert.ok(typeof row.reference==="string" && /^[0-9a-f]{12}$/.test(row.reference));
+    assert.ok(Number.isFinite(Date.parse(row.at)));
+  }
+  const text = JSON.stringify(events);
+  assert.ok(!text.includes("@") && !text.includes(workspace) && !text.includes(cookie));
+  return events as {action:string;reference:string;role:string;previous?:string}[];
+}
 async function code(email: string) {
   const result = await supabaseAdmin().auth.admin.generateLink({ type: "magiclink", email });
   if (result.error || result.data.user.email !== email) throw Error("Falha na emissão do OTP local.");
@@ -87,6 +101,11 @@ async function main() {
     await account("member",owner,{email:member,role:"viewer"},409);
     await remember(owner,"admin");
     await account("verify", undefined, {email: admin, code: proof}, 401);
+    const first = await history(owner);
+    assert.deepEqual(first.map(e=>e.action),["login","link"]);
+    assert.equal(first[0].reference,first[1].reference);
+    assert.ok((await anon.from("simula_account_events").select("*").limit(1)).error);
+    assert.ok((await anon.rpc("simula_account_history",{p_token:digest(owner),p_scope:scopes.get(owner)})).error);
     const status = await (await account("",owner)).json();
     assert.equal(status.email === admin, true);
     assert.equal(status.members.length,1);
@@ -101,17 +120,25 @@ async function main() {
     await account("member",owner,{email:member,role:"viewer"});
     const reader = session(await account("verify", undefined, { email: member, code: await code(member) }));
     await remember(reader,"viewer");
+    await account("events",reader,undefined,403);
     await access(reader, "customers", 403);
     await access(reader, "simulation", 403, {});
     await account("member", reader, { email: outsider, role: "analyst" }, 403);
     assert.equal((await (await account("",reader)).json()).members, undefined);
     await account("member", owner, { email: member, role: "analyst" });
     await access(reader, "simulation", "analyst", {});
+    await account("events",reader,undefined,403);
     await access(reader, "privacy/delete", 403, {});
     await account("member",owner,{email:member,role:"viewer"});
     await access(reader,"simulation",403,{});
     await account("member", owner, { email: member, role: "remove" });
     await access(reader, "state", 401);
+    await account("events",reader,undefined,401);
+    const changes = (await history(owner)).filter(e=>e.reference!==first[0].reference);
+    assert.deepEqual(changes.map(e=>e.action),["remove","role","role","login","accept","renew","invite"]);
+    assert.equal(changes[1].role,"viewer");
+    assert.equal(changes[1].previous,"analyst");
+    assert.equal(new Set(changes.map(e=>e.reference)).size,1);
     await account("verify", undefined, { email: member, code: await code(member) }, 403);
     console.log("PASS pending member, permissions, live downgrade/upgrade, revocation and blocked return");
 
@@ -123,6 +150,7 @@ async function main() {
     await access(owner, "state", 401);
     const restored = session(await account("verify", undefined, {email:admin, code:await code(admin)}));
     const previous = await remember(restored,"admin");
+    assert.deepEqual((await history(restored)).slice(0,2).map(e=>e.action),["login","logout"]);
     const restoredInfo = await (await account("",restored)).json();
     assert.equal(restoredInfo.organizations.length,2);
     await access(restored,"state","admin");
@@ -134,14 +162,19 @@ async function main() {
     await account("logout",restored,{},409);
     await account("switch",restored,{id:status.organizations[0].id},409);
     await account("",restored,undefined,409);
+    await account("events",restored,undefined,409);
     const current = await remember(restored,"analyst");
     assert.ok(current !== previous);
+    const otherEvents = await history(separate);
+    assert.equal(otherEvents[0].action,"switch_in");
+    assert.ok(!otherEvents.some(e=>e.reference===first[0].reference));
     const switched = await access(restored,"state","analyst");
     assert.ok("workspace" in switched && switched.workspace === digest(other));
     console.log("PASS logout, recovery by numeric OTP, isolation and authorized workspace switch");
 
     const expiredSession = session(await account("verify", undefined, {email:admin, code:await code(admin)}));
     await remember(expiredSession,"admin");
+    assert.equal((await history(expiredSession))[1].action,"switch_out");
     const expired = await db.from("simula_sessions").update({expires_at:past}).eq("token_hash",digest(expiredSession)).select("expires_at");
     assert.equal(expired.data?.length,1);
     await access(expiredSession,"state",401);
@@ -157,7 +190,12 @@ async function main() {
     await account("code",undefined,{email:unused},429);
     for(let i=0;i<8;i++) await account("verify",undefined,{email:unused,code:"000000"},401);
     await account("verify",undefined,{email:unused,code:"000000"},429);
+    for(let i=0;i<27;i++) await account("member",separate,{email:"member-1@example.invalid",role:"viewer"});
+    assert.equal((await history(separate)).length,50);
     await remove(digest(other));
+    const erased=await db.from("simula_account_events").select("action").eq("workspace",digest(other));
+    assert.deepEqual(erased.data,[]);
+    console.log("PASS admin-only audit, role transitions, per-workspace references, limits and erasure");
     await access(restored,"state",401);
     await access(separate,"state",401);
     console.log("PASS throttling and cascading removal");

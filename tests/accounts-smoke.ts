@@ -63,6 +63,9 @@ async function main() {
     await page.getByLabel("E-mail do membro").fill(member);
     await button(page,/Salvar acesso/).click();
     await page.getByText(/aguardando entrada/).waitFor();
+    await button(page,/Ver histórico de acesso/).click();
+    await page.getByText("Convite criado",{exact:true}).waitFor();
+    await page.getByText("Workspace vinculado",{exact:true}).waitFor();
     await width(page,390);
     await width(page,1280);
 
@@ -84,10 +87,13 @@ async function main() {
     await reader.goto(base+"/settings/privacy");
     await reader.getByText("Minha conta").waitFor();
     assert.equal(await reader.getByText("Excluir este workspace").count(),0);
+    assert.equal(await reader.getByText("Histórico de acesso",{exact:true}).count(),0);
     assert.equal(await reader.getByText("Gerenciar acessos",{exact:true}).count(),0);
     page.once("dialog", dialog=>dialog.accept());
     await button(page,/Revogar/).click();
-    await page.getByText("Acesso revogado.").waitFor();
+    await page.getByText("Acesso revogado.",{exact:true}).waitFor();
+    await button(page,/Ver histórico de acesso/).click();
+    await page.getByText("Acesso revogado",{exact:true}).waitFor();
     assert.equal((await reader.request.get(base+"/api/state")).status(),401);
     // A revoked session should return to the login screen on its next action.
     let reads = 0;

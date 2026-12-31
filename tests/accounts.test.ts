@@ -33,6 +33,7 @@ test("account routes are opt-in and reject missing sessions without requiring Su
     delete process.env.SIMULA_ACCOUNTS;
     assert.deepEqual(await (await handleAccounts(request("accounts"), [])).json(), { enabled: false });
     assert.equal((await handleAccounts(request("accounts/code", {}), ["code"])).status, 404);
+    assert.equal((await handleAccounts(request("accounts/events"), ["events"])).status,404);
     const access = await resolveAccess(request("state"), "state");
     assert.ok("status" in access && access.status === 401);
   } finally {
