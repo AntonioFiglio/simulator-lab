@@ -12,6 +12,7 @@ import {
   type StudySummary,
   type Verdict,
 } from "@packages/studies";
+import Validation from "./Validation";
 import StudyEditor from "./StudyEditor";
 import { api, Badge, Card, money, Notice } from "./ui";
 import "../app/studies.css";
@@ -360,6 +361,7 @@ export default function Studies({
           Estudo {study.id} · {result.version}
         </small>
       </Card>
+      {!viewer && <Validation key={study.id} studyId={study.id}/>}
     </div>
   );
 }

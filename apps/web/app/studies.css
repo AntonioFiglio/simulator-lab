@@ -1,3 +1,6 @@
+.studies form fieldset {display:grid;gap:15px}
+.studies form :is(input,select,textarea) {max-width:100%}
+.studies form .study-evals .field {margin-top:10px}
 .studies {
   display: grid;
   gap: 20px;

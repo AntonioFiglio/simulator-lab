@@ -3,6 +3,7 @@ import { isQueueEnabled, queueBusy, enqueueSimulation, cancelSimulation } from "
 import { studies } from "@/lib/studies";
 import { handleOfferChat, offerChatBusy } from "@/lib/offer-chat";
 import { assertEngineVersion } from "../../../../../packages/simulation-core/version";
+import { handleValidation } from "@/lib/validation";
 import { capture } from "@/lib/captures";
 import type { TrialRun } from "@packages/agent-runtime";
 import { handleAgentAccess, agentsBusy, trialActive, removeTrialArtifacts, handleAgents } from "../../../../../services/agents/api";
@@ -90,6 +91,8 @@ async function handle(
           "X-Content-Type-Options": "nosniff",
         },
       });
+    if (path[0] === "validation" && process.env.SIMULA_STUDIES_DISABLED !== "true")
+      return await handleValidation(req, workspace, path.slice(1));
     if (path[0] === "studies") return json(await studies(req,workspace,path.slice(1)));
     if (path[0] === "agents" && path[2] === "capture" && path.length === 4 && req.method === "GET")
       return await capture(workspace,path[1],path[3]);
