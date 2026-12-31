@@ -58,7 +58,7 @@ export default function Agents() {
         O executor dedicado processa as tarefas preparadas. As ações e
         resultados aparecem abaixo.
       </p>
-      <table>
+      <div className="table-wrap" tabIndex={0} aria-label="Execuções dos agentes" role="region"><table>
         <thead>
           <tr>
             <th>Perfil / variante</th>
@@ -99,23 +99,23 @@ export default function Agents() {
                   <ol>
                     {r.events.map((e) => (
                       <li key={e.step}>
-                        <pre>{JSON.stringify(e.action)}</pre>
+                        <pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxWidth:"25rem"}}>{JSON.stringify(e.action)}</pre>
                         <p>{e.result}</p>
                         <details>
                           <summary>Observação</summary>
-                          <pre>{e.observation}</pre>
+                          <pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxWidth:"25rem"}}>{e.observation}</pre>
                         </details>
                         <p>Captura local: {e.screenshot ?? "indisponível"}</p>
                       </li>
                     ))}
                   </ol>
-                  <pre>{JSON.stringify(r.evaluation?.checks, null, 2)}</pre>
+                  <pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxWidth:"25rem"}}>{JSON.stringify(r.evaluation?.checks, null, 2)}</pre>
                 </details>
               </td>
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
     </section>
   );
 }
