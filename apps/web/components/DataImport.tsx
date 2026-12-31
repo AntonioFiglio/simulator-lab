@@ -1,4 +1,5 @@
 "use client";
+import { uploadFile } from "../lib/upload-client";
 import { useState } from "react";
 import { Upload, Check, ArrowRight, FlaskConical, FileSpreadsheet, ShieldCheck, Sparkles } from "lucide-react";
 import { api, Card, Field, Notice, Badge, count } from "./ui";
@@ -42,6 +43,7 @@ export default function DataImport({
   const [locale, setLocale] = useState("pt-BR");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [serverWarning, setServerWarning] = useState("");
   const older = datasets.filter((d) => !d.synthetic && !d.importFormatVersion);
@@ -65,9 +67,9 @@ export default function DataImport({
     setPreview(undefined);
     resetConfirmation();
     try {
-      const form = new FormData();
-      form.set("file", file);
-      const p = await api<Preview>("import/preview", form);
+      const p = await uploadFile<Preview>("file", file, (part, total) =>
+        setProgress(part > total ? "" : `Enviando parte ${part} de ${total}…`),
+      );
       setPreview(p);
       setMapping(
         Object.fromEntries(
@@ -84,6 +86,7 @@ export default function DataImport({
     } catch (e) {
       setError((e as Error).message);
     } finally {
+      setProgress("");
       setBusy(false);
     }
   }
@@ -122,8 +125,8 @@ export default function DataImport({
       <Card className="import-upload-card">
         <label className="dropzone">
           <span className="upload-icon"><Upload size={25} /></span>
-          <h2>
-            {busy ? "Analisando seu arquivo…" : "Adicione seu histórico de compras"}
+          <h2 aria-live="polite">
+            {busy ? progress || "Analisando seu arquivo…" : "Adicione seu histórico de compras"}
           </h2>
           <p>CSV, XLSX ou XML <span>·</span> até 10 MB <span>·</span> 50.000 linhas</p>
           <input
@@ -136,7 +139,7 @@ export default function DataImport({
               if (file) void load(file);
             }}
           />
-          <span className="privacy-hint"><ShieldCheck size={15} /> Use apenas os dados necessários. Nomes e documentos pessoais não são necessários.</span>
+          <span className="privacy-hint"><ShieldCheck size={15} /> Use apenas os dados necessários. Evite dados pessoais. Partes de envios acima de 4 MB são criptografadas e expiram em uma hora.</span>
         </label>
       </Card>
       {preview && (

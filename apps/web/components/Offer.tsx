@@ -222,7 +222,8 @@ export default function Offer({
                 <p className="hint">
                   Texto e áudio são enviados à OpenAI. Não inclua dados pessoais
                   de compradores. Áudio de até 60 segundos; revise a transcrição
-                  antes de enviar ao chat.
+                  antes de enviar ao chat. Acima de 4 MB, partes criptografadas
+                  são removidas após a leitura ou expiram em uma hora.
                 </p>
               </form>
             )}

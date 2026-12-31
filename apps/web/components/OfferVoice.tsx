@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { Mic, Square } from "lucide-react";
-import { api } from "./ui";
+import { uploadFile } from "../lib/upload-client";
 export default function OfferVoice({
   disabled,
   onText,
@@ -83,9 +83,10 @@ export default function OfferVoice({
               : type === "audio/ogg"
                 ? "ogg"
                 : "webm";
-          const form = new FormData();
-          form.append("audio", new Blob(chunks, { type }), `resposta.${ext}`);
-          const result = await api<{ text: string }>("offer/transcribe", form);
+          const result = await uploadFile<{ text: string }>(
+            "audio",
+            new File(chunks, `resposta.${ext}`, { type }),
+          );
           if (mounted.current) onText(result.text);
         } catch (e) {
           if (mounted.current) onError((e as Error).message);

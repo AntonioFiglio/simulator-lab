@@ -3,6 +3,7 @@ import { isQueueEnabled, queueBusy, enqueueSimulation, cancelSimulation } from "
 import { studies } from "@/lib/studies";
 import { handleOfferChat, offerChatBusy } from "@/lib/offer-chat";
 import { assertEngineVersion } from "../../../../../packages/simulation-core/version";
+import {saveUploadPart, readUpload, uploadBusy} from "@/lib/uploads";
 import { handleValidation } from "@/lib/validation";
 import { capture } from "@/lib/captures";
 import type { TrialRun } from "@packages/agent-runtime";
@@ -134,10 +135,9 @@ async function handle(
       await put(workspace, "financial", result.id, result);
       return json(result);
     }
+    if(action==="uploads/part" && req.method==="POST") return json(await saveUploadPart(req,workspace));
     if (action === "import/preview" && req.method === "POST") {
-      const form = await req.formData();
-      const file = form.get("file");
-      if (!(file instanceof File)) throw Error("Selecione um arquivo.");
+      const file = await readUpload(req,workspace,"file");
       const rows = await parseFile(
         Buffer.from(await file.arrayBuffer()),
         file.name,
@@ -396,7 +396,7 @@ async function handle(
       return json(sim);
     }
     if (action === "privacy/delete" && req.method === "POST") {
-      if (workspaceBusy(workspace) || agentsBusy(workspace) || offerChatBusy(workspace) || await queueBusy(workspace))
+      if (workspaceBusy(workspace) || uploadBusy(workspace) || agentsBusy(workspace) || offerChatBusy(workspace) || await queueBusy(workspace))
         throw Error(
           "Aguarde o processamento terminar antes de excluir o workspace.",
         );
