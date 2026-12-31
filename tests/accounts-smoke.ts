@@ -65,7 +65,7 @@ async function main() {
     await page.getByText(/aguardando entrada/).waitFor();
     await button(page,/Ver histórico de acesso/).click();
     await page.getByText("Convite criado",{exact:true}).waitFor();
-    await page.getByText("Workspace vinculado",{exact:true}).waitFor();
+    await page.locator(".accounts-member").getByText("Workspace vinculado",{exact:true}).waitFor();
     await width(page,390);
     await width(page,1280);
 
