@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { normalized, needs, type Study } from "../../packages/studies";
+import {
+  normalized,
+  needs,
+  onboardingStudy,
+  type Study,
+} from "../../packages/studies";
 import {
   agentVersion,
   studyAgentVersion,
@@ -65,11 +70,24 @@ function role(study: Study, index: number, control: boolean): PersonaSpec {
         if (!need || need === "ignore") return [];
         return [label + " (" + needs[need] + ")"];
       });
+  // Never send free text to the model. Only exact matches select a built-in
+  // context, and the value always comes from the reviewed template.
+  const template = control
+    ? undefined
+    : onboardingStudy.profiles.find(
+        (preset) =>
+          preset.name === p.name &&
+          preset.context === p.context &&
+          preset.basis === p.basis,
+      );
+  const context = [template?.context];
+  if (traits.length)
+    context.push("Preferências para a agenda. " + traits.join(". ") + ".");
   return {
     id: control ? "Controle genérico" : p.name,
-    context: traits.length
-      ? "Preferências para a agenda. " + traits.join(". ") + "."
-      : "Usa uma agenda comercial sem outras preferências informadas.",
+    context:
+      context.filter(Boolean).join(" ") ||
+      "Usa uma agenda comercial sem outras preferências informadas.",
     basis: "assumption",
   };
 }

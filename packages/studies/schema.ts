@@ -201,3 +201,48 @@ export const exampleStudy: StudyInput = {
     },
   ],
 };
+
+// Hold service, price, task and device fixed. Only step-by-step guidance changes.
+export const onboardingStudy: StudyInput = {
+  question: "Orientar a próxima etapa ajuda a concluir a primeira reserva?",
+  kind: "journey",
+  category: "Agendamento",
+  criteria: ["Orientação inicial"],
+  variants: ["A · Atual", "B · Com guia"].map((name, i) => ({
+    name,
+    description: i
+      ? "Mostra qual etapa vem a seguir."
+      : "Cadastro atual, sem instruções por etapa.",
+    audience: "Novas equipes de serviços",
+    benefits: [],
+    price: 99,
+    period: "month",
+    answers: [i ? "yes" : "no"],
+  })),
+  profiles: [
+    {
+      name: "Iniciante",
+      context: "Configura uma agenda comercial pela primeira vez.",
+      need: "required",
+    },
+    {
+      name: "Equipe digital",
+      context: "Já trabalha com outro calendário.",
+      need: "ignore",
+    },
+    {
+      name: "Migrante",
+      context: "Conhece agendas, mas precisa aprender a nova sequência.",
+      need: "preferred",
+    },
+  ].map(({ name, context, need }) => ({
+    name,
+    context,
+    basis: "assumption",
+    source: "Hipótese do piloto a validar",
+    weight: 1,
+    budget: 120,
+    period: "month",
+    needs: [need as StudyProfile["needs"][number]],
+  })),
+};

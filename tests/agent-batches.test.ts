@@ -15,7 +15,11 @@ import {
   createAgentAccess,
   trialActive,
 } from "../services/agents/api";
-import { evaluateStudy, exampleStudy } from "../packages/studies";
+import {
+  evaluateStudy,
+  exampleStudy,
+  onboardingStudy,
+} from "../packages/studies";
 import type { TrialRun } from "../packages/agent-runtime";
 
 function lab(t: TestContext) {
@@ -474,4 +478,46 @@ test("on restart claimed trials cannot be replayed, remaining trials keep their 
     data: { runs: fresh },
   } = await request("batch", { studyId });
   assert.equal((await request(fresh[0].id + "/claim", {}, token)).status, 404);
+});
+
+test("onboarding uses three reviewed personas, while controls and free-text edits disclose no study details", async (t) => {
+  const { ws, db, request, studyId } = lab(t);
+  const input = structuredClone(onboardingStudy);
+  await db.put(ws, "study", studyId, {
+    id: studyId,
+    input,
+    result: evaluateStudy(input),
+  });
+  const {
+    data: { runs },
+  } = await request("batch", { studyId, repetitions: 1, controls: true });
+  const { token } = (await request("access", {})).data;
+  const current: TrialRun[] = (await request("", undefined, token)).data.runs;
+  const profiles = current.filter((r) => !r.control);
+  const generic = current.find((r) => r.control)!.persona.context;
+  assert.equal(new Set(profiles.map((r) => r.persona.context)).size, 3);
+  assert.ok(profiles.every((r) => r.persona.context !== generic));
+  assert.ok(
+    current
+      .filter((r) => r.control)
+      .every((r) => r.persona.context === generic),
+  );
+  for (const run of runs) await request(run.id + "/cancel", {});
+  input.profiles[1].context += " PRIVADO";
+  input.profiles[1].source = "PRIVADO";
+  input.variants[1].name = "PRIVADO";
+  await db.put(ws, "study", studyId, {
+    id: studyId,
+    input,
+    result: evaluateStudy(input),
+  });
+  await request("batch", { studyId, repetitions: 1 });
+  const second = (await request("access", {})).data.token;
+  const updated: TrialRun[] = (await request("", undefined, second)).data.runs;
+  assert.equal(updated.length, 6);
+  assert.equal(
+    updated.find((r) => r.profileIndex === 1)!.persona.context,
+    generic,
+  );
+  assert.ok(!JSON.stringify(updated).includes("PRIVADO"));
 });

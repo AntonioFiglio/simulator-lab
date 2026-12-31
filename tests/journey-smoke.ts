@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { access } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { runBrowserTrial } from "../services/agents/run";
-import { exampleStudy } from "../packages/studies";
+import { onboardingStudy } from "../packages/studies";
 import type { TrialRun, AgentAction } from "../packages/agent-runtime";
 const base = "http://127.0.0.1:3007";
 const actions: AgentAction[] = [
@@ -34,7 +34,7 @@ async function main() {
       data: { name: "Outro espaço" },
     });
     const study = await (
-      await post("studies", { reviewed: true, input: exampleStudy })
+      await post("studies", { reviewed: true, input: onboardingStudy })
     ).json();
     await page.goto(base + "/studies/" + study.id);
     await page.getByRole("button", { name: "Testar agenda A/B" }).click();
@@ -65,6 +65,7 @@ async function main() {
     }
     const { runs }: { runs: TrialRun[] } = await worker("");
     assert.equal(runs.length, 24);
+    assert.ok(runs.every((r) => r.guided === (r.variant === "B")));
     assert.equal(runs.filter((r) => r.control).length, 12);
     assert.ok(
       runs.every(

@@ -7,6 +7,7 @@ import {
   kinds,
   periods,
   exampleStudy,
+  onboardingStudy,
   type Study,
   type StudyInput,
   type StudySummary,
@@ -190,6 +191,21 @@ export default function Studies({
             </div>
           </Card>
         )}
+        {!viewer && (
+          <Card className="study-line">
+            <div>
+              <div className="eyebrow">PILOTO DE JORNADA · A/B</div>
+              <h2>{onboardingStudy.question}</h2>
+              <p>
+                Mantenha o preço e a tarefa iguais. Compare o cadastro atual com
+                um guia por etapas e teste a agenda no navegador.
+              </p>
+            </div>
+            <button onClick={() => start(onboardingStudy)}>
+              Criar piloto de jornada <ArrowUpRight size={16} />
+            </button>
+          </Card>
+        )}
         <h2>Estudos salvos</h2>
         {!history?.length && (
           <Notice>
@@ -226,7 +242,11 @@ export default function Studies({
         )}
         {!viewer && (
           <>
-            {input.profiles.length===3 && input.variants.length===2 && <button onClick={()=>navigate("/agents/"+study.id)}>Testar agenda A/B</button>}
+            {input.profiles.length === 3 && input.variants.length === 2 && (
+              <button onClick={() => navigate("/agents/" + study.id)}>
+                Testar agenda A/B
+              </button>
+            )}
             <button onClick={() => download(study)}>
               <Download size={16} />
               Exportar JSON
@@ -361,7 +381,7 @@ export default function Studies({
           Estudo {study.id} · {result.version}
         </small>
       </Card>
-      {!viewer && <Validation key={study.id} studyId={study.id}/>}
+      {!viewer && <Validation key={study.id} studyId={study.id} />}
     </div>
   );
 }
