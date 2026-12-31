@@ -1,3 +1,4 @@
+import { handleAccounts, resolveAccess } from "@/lib/accounts";
 import { isQueueEnabled, queueBusy, enqueueSimulation, cancelSimulation } from "../../../../../services/queue";
 import { studies } from "@/lib/studies";
 import { handleOfferChat, offerChatBusy } from "@/lib/offer-chat";
@@ -56,10 +57,10 @@ async function handle(
       if (Number(req.headers.get("content-length") ?? 0) > 12 * 1024 * 1024)
         throw Error("Limite de upload excedido.");
     }
-    let token = req.cookies.get("simula_session")?.value;
+    if (path[0] === "accounts") return await handleAccounts(req,path.slice(1));
     if (action === "session" && req.method === "POST") {
       const body = await req.json();
-      token = randomBytes(32).toString("hex");
+      const token = randomBytes(32).toString("hex");
       const workspace = digest(token);
       await put(workspace, "workspace", "info", {
         name: String(body.name ?? "Meu laboratório").slice(0, 80),
@@ -76,18 +77,9 @@ async function handle(
       });
       return res;
     }
-    if (!token || !/^[a-f0-9]{64}$/.test(token))
-      return NextResponse.json(
-        { error: "Abra um workspace para continuar." },
-        { status: 401 },
-      );
-    const workspace = digest(token);
-    const info = await get<{ name: string }>(workspace, "workspace", "info");
-    if (!info)
-      return NextResponse.json(
-        { error: "Workspace indisponível." },
-        { status: 401 },
-      );
+    const access = await resolveAccess(req, action);
+    if (access instanceof NextResponse) return access;
+    const {workspace, role, info} = access;
     const json = (v: unknown) =>
       NextResponse.json(v, {
         headers: {
@@ -101,17 +93,17 @@ async function handle(
     if (action === "offer/chat" || action === "offer/transcribe")
       return json(await handleOfferChat(req, workspace, action));
     if (action === "state") {
-      const datasets = (await summaries(workspace,"dataset",summarizeDataset)).sort(
+      const datasets = role === "viewer" ? [] : (await summaries(workspace,"dataset",summarizeDataset)).sort(
         (a, b) => a.createdAt.localeCompare(b.createdAt),
       );
       return json({
-        workspace: info,
+        workspace: { ...info, role },
         queueEnabled: isQueueEnabled(),
         studiesEnabled: process.env.SIMULA_STUDIES_DISABLED !== "true",
         datasets,
-        offers: await list<OfferSpec>(workspace, "offer"),
+        offers: role === "viewer" ? [] : await list<OfferSpec>(workspace, "offer"),
         simulations: await list<Simulation>(workspace, "simulation"),
-        financials: await list<FinancialAnalysis>(workspace, "financial"),
+        financials: role === "viewer" ? [] : await list<FinancialAnalysis>(workspace, "financial"),
         segmentDefinitions,
         aiConfigured: !!process.env.OPENAI_API_KEY,
       });
@@ -389,7 +381,7 @@ async function handle(
           },
         );
       }
-      if (!isQueueEnabled() && (sim.status === "ready" || sim.status === "executing")) {
+      if (role !== "viewer" && !isQueueEnabled() && (sim.status === "ready" || sim.status === "executing")) {
         assertEngineVersion(sim.engineVersion);
         after(() => runSimulation(workspace, id));
       }

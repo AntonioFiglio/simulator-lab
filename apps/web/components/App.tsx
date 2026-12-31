@@ -15,6 +15,7 @@ import {
   X,
   Activity,
 } from "lucide-react";
+import Accounts from "./Accounts";
 import Studies from "./Studies";
 import Agents from "./Agents";
 import Financial from "./Financial";
@@ -130,8 +131,9 @@ export default function App() {
           )}
           <p className="hint">
             Workspace privado deste navegador. Não limpe os cookies se quiser
-            manter o acesso. Cada nova sessão cria um espaço isolado.
+            manter o acesso anônimo. Cada nova sessão cria um espaço isolado.
           </p>
+          <Accounts />
         </div>
         <div className="welcome-art">
           <div className="iso-block b1" />
@@ -212,12 +214,13 @@ export default function App() {
             <p>Minimização, isolamento e transparência.</p>
           </div>
         </div>
+        <Accounts workspace={state.workspace.name} />
         <Card>
-          <h2>Como este MVP trata os dados</h2>
+          <h2>Como o laboratório trata os dados</h2>
           <dl>
             <div>
               <dt>Acesso</dt>
-              <dd>Proprietário da sessão privada deste navegador</dd>
+              <dd>{state.workspace.role === "owner" ? "Sessão privada deste navegador, válida por 30 dias" : viewer ? "Leitor" : state.workspace.role === "analyst" ? "Analista" : "Administrador"}</dd>
             </div>
             <div>
               <dt>Identificadores</dt>
@@ -226,34 +229,30 @@ export default function App() {
             <div>
               <dt>Armazenamento</dt>
               <dd>
-                Supabase (PostgreSQL); dados isolados por workspace
+                Supabase (PostgreSQL), com acesso controlado pelo servidor. Os registros atuais são JSON sem criptografia adicional pela aplicação.
               </dd>
             </div>
             <div>
               <dt>Dados enviados à IA</dt>
               <dd>
-                Somente a descrição e os campos da oferta, quando habilitada
+                Com IA habilitada, a conversa e a ficha da oferta vão ao provedor. Ao usar voz, o áudio é enviado para transcrição. No piloto, o executor recebe a tarefa, preferências estruturadas e o estado observado na agenda fictícia.
               </dd>
             </div>
             <div>
               <dt>Retenção</dt>
               <dd>
-                Até exclusão pelo proprietário; prévias de upload expiram em 1
-                hora
+                Estudos, dados e capturas do piloto ficam até a exclusão do espaço. Prévias podem conter dados originais e expiram em uma hora. Backups, conta de login e dados processados por provedores seguem políticas próprias.
               </dd>
             </div>
           </dl>
           <Notice>
-            Não inclua dados pessoais na descrição da oferta. Este MVP usa uma
-            sessão proprietária por workspace; colaboração e recuperação de
-            acesso não estão habilitadas.
+            Importe apenas dados autorizados e necessários. Evite informações pessoais em textos, áudios, nomes de arquivo e relatórios.
           </Notice>
         </Card>
-        <Card>
+        {["admin","owner"].includes(state.workspace.role??"owner") && <Card>
           <h2>Excluir este workspace</h2>
           <p>
-            Remove dados importados, ofertas, decisões, eventos e análises
-            financeiras deste espaço. A ação é definitiva.
+            Remove estudos, resultados, capturas locais e dados importados deste espaço para todos os membros. A ação é definitiva.
           </p>
           <Field label="Digite EXCLUIR para confirmar">
             <input
@@ -279,7 +278,7 @@ export default function App() {
           >
             Excluir todos os dados do workspace
           </button>
-        </Card>
+        </Card>}
       </>
     );
   else if (pathname !== "/")
