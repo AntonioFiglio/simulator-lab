@@ -83,7 +83,22 @@ export function evaluate(raw: unknown): EvaluationResult {
     : { evidence: false };
   return { success: Object.values(checks).every(Boolean), checks };
 }
+export type AgentBudget = {
+  maxRateBRL: number | null;
+  studyLimitBRL: number | null;
+  workspaceLimitBRL: number | null;
+  workspaceReservedBRL: number | null;
+  studyReservedBRL: Record<string, number>;
+  runReserveBRL: number | null;
+  blocked: boolean;
+};
+export type AgentFunding = {
+  rateMicrosBRL: number;
+  studyLimitCents: number | null;
+  workspaceLimitCents: number | null;
+};
 export type TrialRun = {
+  funding?: AgentFunding;
   id: string;
   version: string;
   studyId?: string;

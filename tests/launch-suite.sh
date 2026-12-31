@@ -24,6 +24,8 @@ unset settings
 [[ "${SUPABASE_URL:-}" == http://127.0.0.1:57451 && "${SIMULA_LOCAL_SUPABASE:-}" == true && -n "${SUPABASE_SECRET_KEY:-}" && -n "${SUPABASE_ANON_KEY:-}" ]]
 [[ ! -e apps/web/.env.local && ! -e apps/web/.env && ! -e apps/web/.env.production.local && ! -e apps/web/.env.production ]] || { echo "Use a clean checkout without provider credentials" >&2; exit 1; }
 export NEXT_TELEMETRY_DISABLED=1 SIMULA_AGENT_MODE=true SIMULA_QUEUE_MODE=false SIMULA_ACCOUNTS=true
+# Fixed fictional tariff and limits to test the cost controls without a provider.
+export SIMULA_AGENT_MAX_BRL_PER_MILLION=10 SIMULA_AGENT_STUDY_LIMIT_BRL=2.88 SIMULA_AGENT_WORKSPACE_LIMIT_BRL=3 SIMULA_CAPTURE_DAYS=7
 export SIMULA_STUDIES_DISABLED=false SIMULA_PARTNER_MODE=false SIMULA_AGENT_STUDY_TOKEN_LIMIT=288000
 export SIMULA_BASE_URL=http://127.0.0.1:3007 SIMULA_AGENT_ARTIFACTS_DIR="$root/.simula/launch/artifacts"
 mkdir -p .simula/launch

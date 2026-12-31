@@ -149,7 +149,9 @@ export async function runBrowserTrial(
           : "executor_error";
     error = timedOut
       ? "Tempo de execução excedido."
-      : "Falha do executor ou provedor; consulte a configuração.";
+      : cause instanceof BudgetExceeded
+        ? cause.message || "A reserva de tokens não cobre outra chamada."
+        : "Falha do executor ou provedor. Consulte a configuração.";
   } finally {
     clearTimeout(timer);
     try {
@@ -168,7 +170,7 @@ export async function runBrowserTrial(
     tokens,
   };
 }
-async function main() {
+export async function runAgentBatch() {
   const base = process.env.SIMULA_BASE_URL ?? "http://127.0.0.1:3000";
   const u = new URL(base);
   if (
@@ -269,6 +271,10 @@ async function main() {
       },
       async (signal) => {
         const current = await api(`/${run.id}`, undefined, signal);
+        if (current.budgetAllowed !== true)
+          throw new BudgetExceeded(
+            "Autorização financeira alterada. Confira os limites do laboratório.",
+          );
         return (
           current.enabled &&
           current.run.status === "running" &&
@@ -297,7 +303,7 @@ if (
   process.argv[1] &&
   resolve(process.argv[1]).endsWith("/services/agents/run.ts")
 )
-  main().catch(() => {
+  runAgentBatch().catch(() => {
     console.error(
       "Execução interrompida. Confira modo, sessão, provedor e conectividade; tentativas ativas ficam registradas.",
     );

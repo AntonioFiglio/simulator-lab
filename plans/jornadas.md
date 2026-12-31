@@ -18,7 +18,23 @@ O laboratório exercita uma agenda fictícia isolada. A missão é cadastrar Con
 
 ## Orçamento, verificação e falhas
 
-Cada tentativa permite até 20 ações, 120 segundos e 12.000 tokens. A reserva por estudo usa `SIMULA_AGENT_STUDY_TOKEN_LIMIT`, por padrão 288.000. Um lote de 6, 12 ou 24 tentativas requer respectivamente 72.000, 144.000 ou 288.000 tokens livres. Uma tentativa iniciada mantém a reserva integral, inclusive se o executor cair ou a medição estiver ausente. A tela mostra o consumo informado pelo provedor e pode subestimar o consumo se a medição falhar. A tarifa e limites de faturamento são responsabilidade do operador no provedor.
+Cada tentativa permite até 20 ações, 120 segundos e 12.000 tokens. A reserva por estudo usa `SIMULA_AGENT_STUDY_TOKEN_LIMIT`, por padrão 288.000. Um lote de 6, 12 ou 24 tentativas requer respectivamente 72.000, 144.000 ou 288.000 tokens livres. Uma tentativa iniciada mantém a reserva integral, inclusive se o executor cair ou a medição estiver ausente. A tela mostra o consumo informado pelo provedor e pode subestimar o consumo se a medição falhar. A medição cobre o executor de jornadas. A conversa de oferta e a transcrição têm configuração separada.
+
+### Teto financeiro opcional
+
+Os três parâmetros abaixo pertencem ao servidor web. Sem eles o piloto continua usando o limite em tokens. Para estimar custos sem impor teto, defina só a tarifa. Para limitar as jornadas em reais configure também um ou ambos os tetos.
+
+| Variável | Uso |
+| --- | --- |
+| `SIMULA_AGENT_MAX_BRL_PER_MILLION` | Tarifa positiva em reais por milhão de tokens. Use a maior tarifa entre entrada e saída entre os modelos autorizados, com até seis casas decimais. |
+| `SIMULA_AGENT_STUDY_LIMIT_BRL` | Limite acumulado de cada estudo, incluindo controles e repetições, com até dois decimais. |
+| `SIMULA_AGENT_WORKSPACE_LIMIT_BRL` | Limite acumulado de todas as jornadas do laboratório, inclusive o piloto sem estudo, com até dois decimais. |
+
+Use ponto decimal e até nove algarismos inteiros. Remova as variáveis que não usa. Um teto zero impede novas tentativas no escopo correspondente. Valor vazio, inválido ou teto sem tarifa bloqueia o preparo do lote e o início de execuções. O servidor verifica o lote inteiro antes de gravar e cada tentativa antes de autorizá-la. Uma mudança de política interrompe a execução na próxima consulta do executor. A chamada que já estava em andamento pode terminar.
+
+Cada reserva equivale ao teto de tokens multiplicado pela tarifa e dividido por um milhão, com arredondamento para cima ao centavo por tentativa. A reserva permanece depois do início, inclusive em caso de cancelamento ou erro. Se o consumo informado exceder o teto, vale a quantidade maior. O servidor guarda a tarifa da tentativa e usa a tarifa vigente para o histórico que ainda não tem tarifa registrada. Não há reinício mensal automático.
+
+O valor é uma estimativa conservadora de tokens. Tarifas fixas, impostos, câmbio, processamento de áudio ou outros encargos podem alterar o valor cobrado. Configure um limite de gastos diretamente no provedor e confirme a tarifa antes de usar uma credencial real.
 
 Uma tentativa do estudo exige estado final válido e repetição coerente das ações registradas pelo servidor. O relato de conclusão sozinho não basta. Falta de uso válido, falha de inicialização ou ação fora da missão interrompem o executor daquela tentativa. Um agente com erro técnico não é evidência de rejeição humana.
 

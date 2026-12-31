@@ -38,6 +38,9 @@ async function main() {
     ).json();
     await page.goto(base + "/studies/" + study.id);
     await page.getByRole("button", { name: "Testar agenda A/B" }).click();
+    await page
+      .getByText(/Reserva estimada de .*2,88 para 24 tentativas/)
+      .waitFor();
     await page.getByRole("button", { name: "Preparar 24 execuções" }).click();
     await page.getByRole("button", { name: /Gerar credencial/ }).click();
     const key = page.getByLabel(/SIMULA_AGENT_TOKEN/);
@@ -104,6 +107,24 @@ async function main() {
           r.events.length === actions.length,
       ).length,
       24,
+    );
+    assert.equal(stored.budget.studyReservedBRL[study.id], 2.88);
+    assert.equal(stored.budget.workspaceReservedBRL, 2.88);
+    await page.reload();
+    await page.getByText("Jornadas encerradas no estudo").waitFor();
+    assert.equal(
+      await page.getByText(/12 de 12 conclusões verificadas/).count(),
+      2,
+    );
+    assert.ok(
+      await page
+        .getByRole("button", { name: "Preparar 24 execuções" })
+        .isDisabled(),
+    );
+    assert.equal(
+      (await post("agents/batch", {})).status(),
+      409,
+      "workspace cost cap",
     );
     const capture = base + "/api/agents/" + runs[0].id + "/capture/1";
     const image = await user.get(capture);

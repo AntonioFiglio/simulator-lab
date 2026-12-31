@@ -22,6 +22,7 @@ import {
   studyTokenLimit,
   trialActive,
 } from "./plans";
+import { budgetAllowed, financialBudget } from "./budget";
 import { mirrorSubmission, partnerEnabled, partnerState } from "./partner";
 export { removeTrialArtifacts } from "./artifacts";
 export { trialActive } from "./plans";
@@ -45,7 +46,7 @@ function issue(workspace: string, batchId: string) {
 
 function executable(run: TrialRun) {
   // The worker gets neither study display names nor prior action evidence.
-  const { variantName, ...data } = run;
+  const { variantName, funding, ...data } = run;
   return { ...data, persona: executorPersona(run), events: [] };
 }
 export function createAgentAccess(storage = { get, put, list }) {
@@ -108,12 +109,17 @@ export function createAgentHandler(storage = { get, put, list }) {
           enabled,
           partnerEnabled: partnerEnabled(),
           studyTokenLimit: studyTokenLimit(),
+          ...(scope ? {} : { budget: financialBudget(runs).budget }),
           runs: runs.filter(visible).map(show),
         });
       }
       const run = await one();
       return run && path.length === 1
-        ? json({ enabled, run: show(run) })
+        ? json({
+            enabled,
+            budgetAllowed: run.status !== "running" || budgetAllowed(run),
+            run: show(run),
+          })
         : missing();
     }
     if (req.method !== "POST") return fail("Método inválido.", 405);
@@ -168,6 +174,8 @@ export function createAgentHandler(storage = { get, put, list }) {
               409,
             );
         } else runs = planTrials();
+        const check = financialBudget(existing, runs[0].studyId, runs.length);
+        if (check.error) return fail(check.error, 409);
         for (const run of runs)
           await put(workspace, "agent_trial", run.id, run);
         return json({ runs });
@@ -187,8 +195,12 @@ export function createAgentHandler(storage = { get, put, list }) {
           (run.target === "partner" && !partnerEnabled())
         )
           return fail("Execução indisponível ou incompatível.", 409);
+        const existing = await list<TrialRun>(workspace, "agent_trial");
+        const check = financialBudget(existing, run.studyId, 1);
+        if (check.error) return fail(check.error, 409);
+        if (check.funding) run.funding = check.funding;
         if (run.studyId) {
-          const used = (await list<TrialRun>(workspace, "agent_trial"))
+          const used = existing
             .filter((r) => r.studyId === run.studyId)
             .reduce((n, r) => n + reservedTokens(r), 0);
           if (used + trialTokenLimit > studyTokenLimit())

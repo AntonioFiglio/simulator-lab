@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runBrowserTrial } from "../services/agents/run";
+import { runBrowserTrial, runAgentBatch } from "../services/agents/run";
 import { removeTrialArtifacts } from "../services/agents/api";
 import { type AgentAction, type FixtureState } from "../packages/agent-runtime";
 import { test, type TestContext } from "node:test";
@@ -52,6 +52,9 @@ function lab(t: TestContext) {
   process.env.SIMULA_AGENT_MODE = "true";
   delete process.env.SIMULA_PARTNER_MODE;
   delete process.env.SIMULA_AGENT_STUDY_TOKEN_LIMIT;
+  delete process.env.SIMULA_AGENT_MAX_BRL_PER_MILLION;
+  delete process.env.SIMULA_AGENT_STUDY_LIMIT_BRL;
+  delete process.env.SIMULA_AGENT_WORKSPACE_LIMIT_BRL;
   t.after(() => {
     process.env = env;
   });
@@ -520,4 +523,164 @@ test("onboarding uses three reviewed personas, while controls and free-text edit
     generic,
   );
   assert.ok(!JSON.stringify(updated).includes("PRIVADO"));
+});
+
+test("monetary limits are opt-in, fail closed on invalid configuration and leave all runs untouched", async (t) => {
+  const { request, studyId } = lab(t);
+  const unconfigured = (await request()).data.budget;
+  assert.equal(unconfigured.blocked, false);
+  assert.equal(unconfigured.runReserveBRL, null);
+  process.env.SIMULA_AGENT_STUDY_LIMIT_BRL = "6.00";
+  assert.equal((await request("batch", { studyId })).status, 409);
+  for (const invalid of [
+    "",
+    " ",
+    "0",
+    "-3",
+    "0.0000001",
+    "1,99",
+    "1e3",
+    "Infinity",
+    "NaN",
+    "12.34x",
+  ]) {
+    process.env.SIMULA_AGENT_MAX_BRL_PER_MILLION = invalid;
+    assert.equal((await request()).data.budget.blocked, true);
+    assert.equal((await request("batch", { studyId })).status, 409);
+  }
+  process.env.SIMULA_AGENT_MAX_BRL_PER_MILLION = "0.000001";
+  process.env.SIMULA_AGENT_STUDY_LIMIT_BRL = "0.123";
+  assert.equal((await request("batch", { studyId })).status, 409);
+  process.env.SIMULA_AGENT_STUDY_LIMIT_BRL = "0.11";
+  assert.equal((await request()).data.budget.runReserveBRL, 0.01);
+  assert.equal((await request("batch", { studyId })).status, 409);
+  assert.equal((await request()).data.runs.length, 0);
+  process.env.SIMULA_AGENT_STUDY_LIMIT_BRL = "0.12";
+  assert.equal((await request("batch", { studyId })).status, 200);
+});
+test("study and workspace limits round conservatively and accumulate independently across controls, studies and legacy runs", async (t) => {
+  const { request, study, studyId, db, ws } = lab(t);
+  process.env.SIMULA_AGENT_MAX_BRL_PER_MILLION = "10.000001";
+  process.env.SIMULA_AGENT_STUDY_LIMIT_BRL = "0.78";
+  process.env.SIMULA_AGENT_WORKSPACE_LIMIT_BRL = "1.56";
+  const other = randomUUID();
+  await db.put(ws, "study", other, { ...study, id: other });
+  assert.equal(
+    (await request("batch", { studyId, repetitions: 1, controls: true }))
+      .status,
+    409,
+  );
+  const {
+    data: { runs },
+  } = await request("batch", { studyId, repetitions: 1 });
+  assert.equal(runs.length, 6);
+  for (const run of runs) {
+    assert.equal((await request(run.id + "/claim", {})).status, 200);
+    await request(run.id + "/result", {
+      outcome: "executor_error",
+      durationMs: 1,
+      model: "test",
+    });
+  }
+  assert.equal((await request()).data.budget.workspaceReservedBRL, 0.78);
+  assert.equal(
+    (await request("batch", { studyId, repetitions: 1 })).status,
+    409,
+  );
+  const second = (await request("batch", { studyId: other, repetitions: 1 }))
+    .data.runs;
+  assert.equal(second.length, 6);
+  for (const run of second) {
+    await request(run.id + "/claim", {});
+    await request(run.id + "/result", {
+      outcome: "cancelled",
+      durationMs: 1,
+      model: "test",
+    });
+  }
+  process.env.SIMULA_AGENT_MAX_BRL_PER_MILLION = "1";
+  assert.equal((await request()).data.budget.workspaceReservedBRL, 1.56);
+  assert.deepEqual((await request()).data.budget.studyReservedBRL, {
+    [studyId]: 0.78,
+    [other]: 0.78,
+  });
+  assert.equal((await request("batch", {})).status, 409);
+  process.env.SIMULA_AGENT_WORKSPACE_LIMIT_BRL = "1.68";
+  assert.equal((await request("batch", {})).status, 200);
+});
+test("recheck the reservation before claim and model calls, allow cancellation and do not expose other budgets in worker grants", async (t) => {
+  const { request } = lab(t);
+  process.env.SIMULA_AGENT_MAX_BRL_PER_MILLION = "10";
+  process.env.SIMULA_AGENT_WORKSPACE_LIMIT_BRL = "0.72";
+  const {
+    data: { runs },
+  } = await request("batch", {});
+  const id = runs[0].id;
+  const { token } = (await request("access", {})).data;
+  assert.equal((await request("", undefined, token)).data.budget, undefined);
+  process.env.SIMULA_AGENT_WORKSPACE_LIMIT_BRL = "0.11";
+  assert.equal((await request(id + "/claim", {}, token)).status, 409);
+  assert.equal((await request(id)).data.run.status, "ready");
+  process.env.SIMULA_AGENT_WORKSPACE_LIMIT_BRL = "0.12";
+  assert.equal((await request(id + "/claim", {}, token)).status, 200);
+  assert.equal((await request(id, undefined, token)).data.budgetAllowed, true);
+  process.env.SIMULA_AGENT_WORKSPACE_LIMIT_BRL = "0";
+  assert.equal((await request(id, undefined, token)).data.budgetAllowed, false);
+  assert.equal((await request(runs[1].id + "/claim", {}, token)).status, 409);
+  delete process.env.SIMULA_AGENT_MAX_BRL_PER_MILLION;
+  assert.equal((await request(id, undefined, token)).data.budgetAllowed, false);
+  assert.equal((await request(id + "/cancel", {})).status, 200);
+  assert.equal(
+    (
+      await request(
+        id + "/result",
+        { outcome: "cancelled", durationMs: 1, model: "test" },
+        token,
+      )
+    ).status,
+    200,
+  );
+});
+
+test("the real runner stops before the provider when financial authorization changes after a claim", async (t) => {
+  const { request } = lab(t);
+  Object.assign(process.env, {
+    SIMULA_AGENT_MAX_BRL_PER_MILLION: "10",
+    SIMULA_AGENT_WORKSPACE_LIMIT_BRL: "0.72",
+    SIMULA_BASE_URL: "http://127.0.0.1:3007",
+    OFFER_AI_URL: "https://provider.invalid",
+    OFFER_AI_MODEL: "test-model",
+    OFFER_AI_KEY: "test",
+  });
+  const {
+    data: { runs },
+  } = await request("batch", {});
+  const { token } = (await request("access", {})).data;
+  process.env.SIMULA_AGENT_TOKEN = token;
+  for (const run of runs.slice(1)) await request(run.id + "/cancel", {});
+  let unexpectedCalls = 0;
+  const base = "http://127.0.0.1:3007/api/agents";
+  t.mock.method(globalThis, "fetch", async (url: string, opts: RequestInit) => {
+    if (!url.startsWith(base)) {
+      unexpectedCalls++;
+      throw Error("No network in this test");
+    }
+    const path = url.slice(base.length + 1);
+    const response = await request(
+      path,
+      opts.body ? JSON.parse(String(opts.body)) : undefined,
+      token,
+    );
+    if (path.endsWith("/claim"))
+      delete process.env.SIMULA_AGENT_MAX_BRL_PER_MILLION;
+    return Response.json(response.data, { status: response.status });
+  });
+  await runAgentBatch();
+  const {
+    data: { run },
+  } = await request(runs[0].id);
+  assert.equal(run.outcome, "token_limit");
+  assert.match(run.error, /financeira/);
+  assert.equal(run.tokens, 0);
+  assert.equal(unexpectedCalls, 0);
 });

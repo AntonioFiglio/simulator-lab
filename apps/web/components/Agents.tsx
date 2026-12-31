@@ -1,13 +1,18 @@
 "use client";
 import { useEffect, useState, useRef } from "react";
-import { trialTokenLimit, type TrialRun } from "@packages/agent-runtime";
+import {
+  trialTokenLimit,
+  type AgentBudget,
+  type TrialRun,
+} from "@packages/agent-runtime";
 import type { StudySummary } from "@packages/studies";
-import { api, Card, Field, Notice, count } from "./ui";
+import { api, Card, Field, Notice, count, money } from "./ui";
 type Mode = {
   runs: TrialRun[];
   enabled: boolean;
   partnerEnabled?: boolean;
   studyTokenLimit?: number;
+  budget?: AgentBudget;
 };
 export default function Agents({
   studyId = "",
@@ -17,7 +22,7 @@ export default function Agents({
   studiesEnabled?: boolean;
 }) {
   const [state, setState] = useState<Mode>({ runs: [], enabled: false });
-  const { runs, enabled } = state;
+  const { runs, enabled, budget } = state;
   const [studies, setStudies] = useState<StudySummary[]>([]);
   const [selected, setSelected] = useState(studyId);
   const [controls, setControls] = useState(true);
@@ -47,6 +52,25 @@ export default function Agents({
     );
   const available = Math.max(0, (state.studyTokenLimit ?? 0) - reservation);
   const visible = selected ? runs.filter((r) => r.studyId === selected) : runs;
+  const proposed = selected ? n : 6;
+  const estimate =
+    budget?.runReserveBRL == null
+      ? null
+      : (Math.round(budget.runReserveBRL * 100) * proposed) / 100;
+  const blocked =
+    !!budget?.blocked ||
+    (estimate !== null &&
+      ((budget?.workspaceLimitBRL != null &&
+        Math.round(((budget.workspaceReservedBRL ?? 0) + estimate) * 100) >
+          Math.round(budget.workspaceLimitBRL * 100)) ||
+        (!!selected &&
+          budget?.studyLimitBRL != null &&
+          Math.round(
+            ((budget.studyReservedBRL[selected] ?? 0) + estimate) * 100,
+          ) > Math.round(budget.studyLimitBRL * 100))));
+  const completed = visible.filter(
+    (r) => r.status === "completed" || r.status === "failed",
+  );
   useEffect(() => {
     mounted.current = true;
     if (studiesEnabled)
@@ -143,6 +167,37 @@ export default function Agents({
             textos da proposta não são testados pelo navegador.
           </Notice>
         )}
+        {enabled && (
+          <div>
+            {blocked && !active.length && (
+              <Notice>
+                Configuração de custo inválida ou saldo insuficiente. Revise a
+                tarifa e os limites antes de iniciar.
+              </Notice>
+            )}
+            {estimate === null ? (
+              <p>
+                Sem tarifa de referência. Confira o orçamento no provedor antes
+                de executar.
+              </p>
+            ) : (
+              <p>
+                Reserva estimada de {money(estimate)} para {proposed}{" "}
+                tentativas.
+                {selected &&
+                  budget?.studyLimitBRL != null &&
+                  " Limite do estudo de " + money(budget.studyLimitBRL) + "."}
+                {budget?.workspaceLimitBRL != null &&
+                  " Espaço com " +
+                    money(budget.workspaceReservedBRL ?? 0) +
+                    " reservados de " +
+                    money(budget.workspaceLimitBRL) +
+                    "."}{" "}
+                O provedor determina o custo final.
+              </p>
+            )}
+          </div>
+        )}
         {enabled &&
           (selected ? (
             <div className="form-stack">
@@ -182,6 +237,7 @@ export default function Agents({
                 className="primary"
                 disabled={
                   busy ||
+                  blocked ||
                   !!active.length ||
                   n * trialTokenLimit > available ||
                   !studies.some((s) => s.id === selected)
@@ -200,7 +256,7 @@ export default function Agents({
             </div>
           ) : (
             <button
-              disabled={busy || !!active.length}
+              disabled={busy || blocked || !!active.length}
               onClick={() => action("batch")}
             >
               Preparar seis execuções
@@ -249,6 +305,46 @@ export default function Agents({
             </>
           )}
       </Card>
+      {selected && completed.length > 0 && (
+        <Card>
+          <h2>Jornadas encerradas no estudo</h2>
+          <div className="study-evals">
+            {[false, true].map((control) => {
+              const group = completed.filter((r) => !!r.control === control);
+              if (!group.length) return null;
+              return (
+                <section key={String(control)}>
+                  <h3>{control ? "Controle genérico" : "Perfis sintéticos"}</h3>
+                  <p>
+                    {group.filter((r) => r.evaluation?.success).length} de{" "}
+                    {group.length} conclusões verificadas ·{" "}
+                    {group.filter((r) => r.status === "failed").length} falhas
+                    técnicas
+                  </p>
+                  {(["A", "B"] as const).map((v) => {
+                    const version = group.filter((r) => r.variant === v);
+                    return (
+                      <p key={v}>
+                        {v} ·{" "}
+                        {version.filter((r) => r.evaluation?.success).length} de{" "}
+                        {version.length} verificadas
+                      </p>
+                    );
+                  })}
+                  <small>
+                    {count(group.reduce((s, r) => s + r.tokens, 0))} tokens
+                    registrados
+                  </small>
+                </section>
+              );
+            })}
+          </div>
+          <p>
+            Totais dos lotes do estudo, sem cancelamentos. Falhas técnicas não
+            demonstram dificuldades dos clientes.
+          </p>
+        </Card>
+      )}
       <p>
         O executor dedicado processa as tarefas preparadas. As ações e
         resultados aparecem abaixo.
