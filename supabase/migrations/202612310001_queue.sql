@@ -130,8 +130,10 @@ begin
   if job.status not in ('ready','leased') then return false; end if;
   select data into snapshot from public.simula_records
     where workspace=p_workspace and kind='simulation' and id=p_id for update;
-  if job.engine_version is distinct from p_version
-     or snapshot#>>'{content,engineVersion}' is distinct from p_version
+  -- An upgraded server must be able to cancel a pending older run. It
+  -- cannot claim, write, or resume it, and its saved version stays intact.
+  if (p_op <> 'cancel' and job.engine_version is distinct from p_version)
+     or snapshot#>>'{content,engineVersion}' is distinct from job.engine_version
      or snapshot#>>'{content,status}'='completed' then return false; end if;
   if p_op <> 'cancel' and (job.status<>'leased' or job.lease is distinct from p_lease
                          or job.lease_until<=clock_timestamp()) then return false; end if;

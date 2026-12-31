@@ -8,6 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { Simulation, CustomerDecision } from "../packages/contracts";
 import { engineVersion } from "../packages/simulation-core";
 import { get, list, put, remove } from "../apps/web/lib/db";
+import { encodeRecord } from "../apps/web/lib/storage-codec";
 import { supabaseAdmin } from "../apps/web/lib/supabase";
 import {
   enqueueSimulation, queueBusy, cancelSimulation,
@@ -126,6 +127,23 @@ async function main() {
     await assert.rejects(() => enqueueSimulation(workspace, badVersion.id), /incompatível/);
     assert.deepEqual(await get(workspace, "simulation", badVersion.id), badVersion);
     assert.equal(await status(badVersion.id), null);
+    // Simulate an older server enqueueing right before an upgrade.
+    const legacy = { ...sample(), engineVersion: "retired-engine" };
+    const scheduled = await supabaseAdmin().rpc("simula_enqueue", {
+      p_workspace: workspace, p_id: legacy.id, p_version: legacy.engineVersion,
+      p_initial: encodeRecord(legacy),
+    });
+    assert.equal(scheduled.error, null);
+    assert.equal(scheduled.data, "ready");
+    assert.equal(await claimSimulation(workspace), null);
+    assert.equal(await queueBusy(workspace), true);
+    assert.equal(await cancelSimulation(workspace, legacy.id), true, "Cancel retired version");
+    const cancelled = await get<Simulation>(workspace, "simulation", legacy.id);
+    assert.equal(cancelled?.engineVersion, legacy.engineVersion);
+    assert.equal(cancelled?.status, "partial_failure");
+    assert.equal(await queueBusy(workspace), false);
+    await assert.rejects(() => enqueueSimulation(workspace, legacy.id), /incompatível/);
+
     const change = sample();
     await enqueueSimulation(workspace, change.id, change);
     const changed = { ...change, engineVersion: "another" };
