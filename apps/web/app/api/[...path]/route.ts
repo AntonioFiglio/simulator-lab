@@ -107,6 +107,7 @@ async function handle(
         datasets: datasets.map(({ purchases, profiles, ...d }) => ({
           ...d,
           profileCount: profiles.length,
+          distinctFeatures: new Set(profiles.map(p => JSON.stringify(p.features))).size,
           segments: Object.fromEntries(
             [...new Set(profiles.map((p) => p.segmentId ?? ""))].map((s) => [
               s,
@@ -287,7 +288,7 @@ async function handle(
         throw Error("Aguarde a simulação atual terminar.");
       const body = z
         .object({
-          datasetId: z.string().uuid(),
+          datasetId: z.union([z.string().uuid(), z.literal("preset-demo-v1")]),
           offerId: z.string().uuid(),
           segments: z.array(z.string()),
           seed: z.number().int().min(0).max(2147483647),
